@@ -155,11 +155,10 @@ public class AiPreferencesActivity extends BasePreferencesActivity {
                 presentFragment(new AiHistoryActivity());
                 return;
             case SHARED_PROVIDER: {
-                boolean enabled = AiConfig.useLlmProviderConfig.toggleConfigBool();
+                AiConfig.useLlmProviderConfig.toggleConfigBool();
                 AiConfig.syncFields();
                 // the two providers keep separate histories
                 AiConfig.clearConversationHistory();
-                item.setChecked(enabled);
                 refreshRows();
                 return;
             }
