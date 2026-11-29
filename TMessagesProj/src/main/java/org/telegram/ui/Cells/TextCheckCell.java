@@ -451,8 +451,11 @@ public class TextCheckCell extends FrameLayout {
         if (needDivider) {
             Paint dividerPaint = resourcesProvider != null ? resourcesProvider.getPaint(Theme.key_paint_divider) : Theme.dividerPaint;
             if (dividerPaint != null) {
-                int offset = AndroidUtilities.dp(imageView != null ? padding : 20);
-                canvas.drawLine(LocaleController.isRTL ? 0 : offset, getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? offset : 0), getMeasuredHeight() - 1, dividerPaint);
+                if (imageView != null) {
+                    canvas.drawLine(LocaleController.isRTL ? 0 : padding, getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? padding : 0), getMeasuredHeight() - 1, dividerPaint);
+                } else {
+                    canvas.drawLine(LocaleController.isRTL ? 0 : AndroidUtilities.dp(20), getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? AndroidUtilities.dp(20) : 0), getMeasuredHeight() - 1, dividerPaint);
+                }
             }
         }
     }
@@ -495,14 +498,9 @@ public class TextCheckCell extends FrameLayout {
             imageView = new RLottieImageView(getContext());
             imageView.setScaleType(ImageView.ScaleType.CENTER);
             addView(imageView, LayoutHelper.createFrame(29, 29, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, 19, 0, 19, 0));
-            padding = 65;
-            int inset = AndroidUtilities.dp(padding);
-            MarginLayoutParams textParams = (MarginLayoutParams) textView.getLayoutParams();
-            if (LocaleController.isRTL) {
-                textParams.rightMargin = inset;
-            } else {
-                textParams.leftMargin = inset;
-            }
+            padding = AndroidUtilities.dp(65);
+            ((MarginLayoutParams)textView.getLayoutParams()).leftMargin = LocaleController.isRTL ? 70 : padding;
+            ((MarginLayoutParams)textView.getLayoutParams()).rightMargin = LocaleController.isRTL ? padding: 70;
         }
         imageView.setVisibility(VISIBLE);
         imageView.setPadding(AndroidUtilities.dp(2), AndroidUtilities.dp(2), AndroidUtilities.dp(2), AndroidUtilities.dp(2));
@@ -512,23 +510,28 @@ public class TextCheckCell extends FrameLayout {
     }
 
     public void setIcon(int resId) {
-        final int iconStart = TextSettingsCell.ICON_START_DP;
-        final LayoutParams iconParams = LayoutHelper.createFrame(24, 24, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, iconStart, 0, iconStart, 0);
         if (imageView == null) {
             imageView = new RLottieImageView(getContext());
             imageView.setScaleType(ImageView.ScaleType.CENTER);
-            addView(imageView, iconParams);
+            addView(imageView, LayoutHelper.createFrame(24, 24, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, 21, 0, 21, 0));
         } else {
-            imageView.setLayoutParams(iconParams);
+            LayoutParams layoutParams = (LayoutParams) imageView.getLayoutParams();
+            layoutParams.width = AndroidUtilities.dp(24);
+            layoutParams.height = AndroidUtilities.dp(24);
+            layoutParams.gravity = (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL;
+            layoutParams.leftMargin = AndroidUtilities.dp(21);
+            layoutParams.rightMargin = AndroidUtilities.dp(21);
+            layoutParams.topMargin = 0;
+            layoutParams.bottomMargin = 0;
+            imageView.setLayoutParams(layoutParams);
         }
-        padding = TextSettingsCell.LABEL_WITH_ICON_START_DP;
-        int inset = AndroidUtilities.dp(padding);
+        padding = AndroidUtilities.dp(71);
         MarginLayoutParams textParams = (MarginLayoutParams) textView.getLayoutParams();
-        textParams.leftMargin = LocaleController.isRTL ? textParams.leftMargin : inset;
-        textParams.rightMargin = LocaleController.isRTL ? inset : textParams.rightMargin;
+        textParams.leftMargin = LocaleController.isRTL ? textParams.leftMargin : padding;
+        textParams.rightMargin = LocaleController.isRTL ? padding : textParams.rightMargin;
         MarginLayoutParams valueParams = (MarginLayoutParams) valueTextView.getLayoutParams();
-        valueParams.leftMargin = LocaleController.isRTL ? valueParams.leftMargin : inset;
-        valueParams.rightMargin = LocaleController.isRTL ? inset : valueParams.rightMargin;
+        valueParams.leftMargin = LocaleController.isRTL ? valueParams.leftMargin : padding;
+        valueParams.rightMargin = LocaleController.isRTL ? padding : valueParams.rightMargin;
         imageView.setVisibility(VISIBLE);
         imageView.setPadding(0, 0, 0, 0);
         imageView.setBackground(null);

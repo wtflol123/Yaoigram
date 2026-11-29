@@ -87,8 +87,10 @@ public class AiPreferencesActivity extends BasePreferencesActivity {
         items.add(UItem.asSettingsCell(ENDPOINT, R.drawable.msg_language, LocaleController.getString(R.string.AIChatServices), getEndpointValue()));
         items.add(UItem.asSettingsCell(ROLE, R.drawable.msg_openprofile, LocaleController.getString(R.string.AIChatRoles), AiConfig.getSelectedRole()));
         items.add(UItem.asSettingsCell(HISTORY, R.drawable.msg_discuss, LocaleController.getString(R.string.AIChatMessageHistory), getHistoryValue()));
-        items.add(UItem.asCheck(SHARED_PROVIDER, LocaleController.getString(R.string.AIChatUseLlmProvider), R.drawable.magic_stick).setChecked(AiConfig.useLlmProviderConfig.Bool()));
         items.add(UItem.asShadow(LocaleController.getString(R.string.AIChatHistoryInfo)));
+
+        items.add(UItem.asCheck(SHARED_PROVIDER, LocaleController.getString(R.string.AIChatUseLlmProvider), R.drawable.magic_stick).setChecked(AiConfig.useLlmProviderConfig.Bool()));
+        items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(LocaleController.getString(R.string.AIReplaceTelegram)));
         items.add(UItem.asCheck(REPLACE_TELEGRAM_EDITOR, LocaleController.getString(R.string.AIFeaturesEditor), LocaleController.getString(R.string.AIReplaceTelegramEditorInfo)).setChecked(NaConfig.INSTANCE.getReplaceTelegramAiEditor().Bool()));
