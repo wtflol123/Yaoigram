@@ -149,7 +149,7 @@ add_library(tgnet STATIC
         tgnet/Handshake.cpp
         tgnet/Config.cpp)
 target_compile_options(tgnet PUBLIC
-        -Wall -frtti -finline-functions -ffast-math -Oz)
+        -Wall -frtti -finline-functions -ffast-math -O3)
 set_target_properties(tgnet PROPERTIES
         ANDROID_ARM_MODE arm)
 target_compile_definitions(tgnet PUBLIC
@@ -193,7 +193,7 @@ target_link_libraries(wallet_engine_jni PRIVATE wallet_engine_cpp)
 add_library(sqlite STATIC
         sqlite/sqlite3.c)
 target_compile_options(sqlite PUBLIC
-        -fno-strict-aliasing -Oz)
+        -fno-strict-aliasing -O3)
 set_target_properties(sqlite PROPERTIES
         ANDROID_ARM_MODE arm)
 target_compile_definitions(sqlite PUBLIC
@@ -255,15 +255,8 @@ add_library(${NATIVE_LIB} SHARED
         tests.cpp
 )
 
-# HTML widgets are libtwidget.so, apart from the client library: the isolated engine process loads only it
-# (WidgetEngineService), the client never does. What the client needs of the same code (the gesture policy, the CPU
-# filter pass; no widget code reaches either) is compiled into the client library (twidget_client_sources).
 include(twidget/twidget.cmake)
-add_library(twidget SHARED twidget/twidget-onload.cpp twidget/twidget-seccomp.cpp)
-twidget_target_sources(twidget)
-twidget_client_sources(${NATIVE_LIB})
-target_link_options(twidget PRIVATE "-Wl,-z,max-page-size=16384")
-target_link_options(twidget PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/twidget/exports.map")
+twidget_target_sources(${NATIVE_LIB})
 
 # Compile JNI directly into the shared library so archive extraction cannot drop its exports.
 set(PRISMA_BRIDGE_SOURCES
@@ -278,7 +271,7 @@ set_property(SOURCE ${PRISMA_BRIDGE_SOURCES} APPEND PROPERTY
         COMPILE_DEFINITIONS BOOST_REGEX_STANDALONE)
 
 target_compile_options(${NATIVE_LIB} PUBLIC
-        -ffast-math -Oz -funroll-loops -ffast-math -fno-strict-aliasing -fno-math-errno)
+        -ffast-math -O3 -funroll-loops -ffast-math -fno-strict-aliasing -fno-math-errno)
 
 target_compile_definitions(${NATIVE_LIB} PUBLIC
         BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD FIXED_POINT USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)

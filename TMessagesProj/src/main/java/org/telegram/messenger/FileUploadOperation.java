@@ -57,7 +57,7 @@ public class FileUploadOperation {
     private ArrayList<byte[]> freeRequestIvs;
     private int requestNum;
     private String uploadingFilePath;
-    private int state; // Accessed on stageQueue.
+    private int state;
     private byte[] readBuffer;
     private FileUploadOperationDelegate delegate;
     public final SparseIntArray requestTokens = new SparseIntArray();
@@ -117,12 +117,12 @@ public class FileUploadOperation {
     }
 
     public void start() {
+        if (state != 0) {
+            return;
+        }
+        state = 1;
+        AutoDeleteMediaTask.lockFile(uploadingFilePath);
         Utilities.stageQueue.postRunnable(() -> {
-            if (state != 0) {
-                return;
-            }
-            state = 1;
-            AutoDeleteMediaTask.lockFile(uploadingFilePath);
             preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
             slowNetwork = ApplicationLoader.isConnectionSlow();
             if (BuildVars.LOGS_ENABLED) {
@@ -148,14 +148,20 @@ public class FileUploadOperation {
     }
 
     protected void onNetworkChanged(final boolean slow) {
+        if (state != 1) {
+            return;
+        }
         Utilities.stageQueue.postRunnable(() -> {
-            if (state == 1 && slowNetwork != slow) {
+            if (slowNetwork != slow) {
                 slowNetwork = slow;
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("network changed to slow = " + slowNetwork);
                 }
-                cancelOutstandingRequests();
-                clearUploadResources();
+                for (int a = 0; a < requestTokens.size(); a++) {
+                    ConnectionsManager.getInstance(currentAccount).cancelRequest(requestTokens.valueAt(a), true);
+                }
+                requestTokens.clear();
+                cleanup();
                 isLastPart = false;
                 nextPartFirst = false;
                 requestNum = 0;
@@ -172,55 +178,31 @@ public class FileUploadOperation {
                 uploadFirstPartLater = false;
                 cachedResults.clear();
 
+                operationGuid++;
                 for (int a = 0, count = (slowNetwork ? initialRequestsSlowNetworkCount : initialRequestsCount); a < count; a++) {
                     startUploadRequest();
                 }
             }
         });
-    }
-
-    public void cancel() {
-        Utilities.stageQueue.postRunnable(() -> {
-            if (state == 2 || state == 3 || state == 4) {
-                return;
-            }
-            boolean wasRunning = state == 1;
-            state = 2;
-            if (wasRunning) {
-                cancelOutstandingRequests();
-            }
-            delegate.didFailedUploadingFile(this);
-            if (wasRunning) {
-                cleanup();
-            }
-        });
-    }
-
-    private void cancelOutstandingRequests() {
-        operationGuid++;
-        for (int a = 0; a < requestTokens.size(); a++) {
-            ConnectionsManager.getInstance(currentAccount).cancelRequest(requestTokens.valueAt(a), true);
-        }
-        requestTokens.clear();
         AndroidUtilities.runOnUIThread(() -> uiRequestTokens.clear());
     }
 
-    private void failUpload() {
-        if (state != 1) {
+    public void cancel() {
+        if (state == 3) {
             return;
         }
-        state = 4;
-        cancelOutstandingRequests();
+        state = 2;
+        Utilities.stageQueue.postRunnable(() -> {
+            for (int a = 0; a < requestTokens.size(); a++) {
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(requestTokens.valueAt(a), true);
+            }
+        });
+        AutoDeleteMediaTask.unlockFile(uploadingFilePath);
         delegate.didFailedUploadingFile(this);
         cleanup();
     }
 
     private void cleanup() {
-        clearUploadResources();
-        AutoDeleteMediaTask.unlockFile(uploadingFilePath);
-    }
-
-    private void clearUploadResources() {
         if (preferences == null) {
             preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
         }
@@ -239,13 +221,11 @@ public class FileUploadOperation {
         } catch (Exception e) {
             FileLog.e(e);
         }
+        AutoDeleteMediaTask.unlockFile(uploadingFilePath);
     }
 
     protected void checkNewDataAvailable(final long newAvailableSize, final long finalSize, final Float progress) {
         Utilities.stageQueue.postRunnable(() -> {
-            if (state != 0 && state != 1) {
-                return;
-            }
             if (progress != null && estimatedSize != 0 && finalSize == 0) {
                 boolean needRecalculation = false;
                 if (progress > 0.75f && !recalculatedEstimatedSize[0]) {
@@ -570,7 +550,9 @@ public class FileUploadOperation {
             readBytesCount += currentRequestBytes;
         } catch (Exception e) {
             FileLog.e(e);
-            failUpload();
+            state = 4;
+            delegate.didFailedUploadingFile(this);
+            cleanup();
             return;
         }
         currentPartNum++;
@@ -600,7 +582,7 @@ public class FileUploadOperation {
         long time = System.currentTimeMillis();
         int[] requestToken = new int[1];
         requestToken[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(finalRequest, (response, error) -> {
-            if (currentOperationGuid != operationGuid || requestTokens.indexOfKey(requestNumFinal) < 0) {
+            if (currentOperationGuid != operationGuid) {
                 return;
             }
             uploadRequestsPerConnection[requestConnectionNum]--;
@@ -719,7 +701,9 @@ public class FileUploadOperation {
                     startUploadRequests();
                 }
             } else {
-                failUpload();
+                state = 4;
+                delegate.didFailedUploadingFile(FileUploadOperation.this);
+                cleanup();
             }
         }, null, () -> Utilities.stageQueue.postRunnable(() -> {
             startUploadRequests();

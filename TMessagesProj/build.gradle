@@ -45,7 +45,7 @@ idea {
 def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def verName = "${APP_VERSION_NAME}${commitId?.take(7) ? "-${commitId.take(7)}" : ''}"
-def verCode = 1254
+def verCode = 1252
 
 def officialVer = APP_VERSION_NAME
 def officialCode = APP_VERSION_CODE
@@ -57,10 +57,17 @@ def pwd = null
 Properties properties
 def base64 = System.getenv('LOCAL_PROPERTIES')
 if (base64 != null && !base64.isBlank()) {
-    properties = new Properties()
-    properties.load(new ByteArrayInputStream(Base64.decoder.decode(base64)))
-} else if (project.rootProject.file('local.properties').exists()) {
-    properties = new Properties()
+    try {
+        properties = new Properties()
+        properties.load(new ByteArrayInputStream(Base64.mimeDecoder.decode(base64)))
+    } catch (Exception e) {
+        logger.warn("Failed to decode LOCAL_PROPERTIES: ${e.message}")
+    }
+}
+if (project.rootProject.file('local.properties').exists()) {
+    if (properties == null) {
+        properties = new Properties()
+    }
     properties.load(project.rootProject.file('local.properties').newDataInputStream())
 }
 
@@ -73,6 +80,19 @@ if (properties != null) {
 keystorePwd = keystorePwd ?: System.getenv('KEYSTORE_PASS')
 alias = alias ?: System.getenv('ALIAS_NAME')
 pwd = pwd ?: System.getenv('ALIAS_PASS')
+
+def keystoreBase64 = properties?.getProperty('KEYSTORE_BASE64') ?: System.getenv('KEYSTORE_BASE64')
+def keystoreFile = project.file('release.keystore')
+if ((!keystoreFile.exists() || keystoreFile.length() == 0) && keystoreBase64 != null && !keystoreBase64.isBlank()) {
+    try {
+        keystoreFile.withOutputStream { os ->
+            os.write(Base64.mimeDecoder.decode(keystoreBase64))
+        }
+        println("Generated release.keystore from KEYSTORE_BASE64")
+    } catch (Exception e) {
+        logger.warn("Failed to decode KEYSTORE_BASE64: ${e.message}")
+    }
+}
 
 def nativeTarget = System.getenv('NATIVE_TARGET') ?: ''
 // Plugin package is arm-only: shadowhook doesn't support x86.
@@ -151,10 +171,6 @@ android {
         noCompress += "pack"
     }
 
-    buildFeatures {
-        aidl true
-    }
-
     // splits.abi is not flavor-aware; the plugin flavor prunes x86_64 and universal below.
     splits {
         abi {
@@ -181,7 +197,6 @@ android {
                 ndk.abiFilters.addAll(pluginAbis)
             }
             externalNativeBuild.cmake.arguments '-DENABLE_PLUGINS=ON'
-            externalNativeBuild.cmake.targets 'aliuhook'
             proguardFiles 'proguard-plugin-rules.pro'
         }
     }
@@ -191,13 +206,8 @@ android {
         versionCode verCode
 
         // obtain your own keys at https://core.telegram.org/api/obtaining_api_id
-        def appId = '6'
-        def appHash = 'eb06d4abfb49dc3eeb1aeb98ae0f581e'
-
-        if (properties != null) {
-            appId = properties.getProperty('TELEGRAM_APP_ID') ?: System.getenv('TELEGRAM_APP_ID') ?: appId
-            appHash = properties.getProperty('TELEGRAM_APP_HASH') ?: System.getenv('TELEGRAM_APP_HASH') ?: appHash
-        }
+        def appId = properties?.getProperty('TELEGRAM_APP_ID') ?: System.getenv('TELEGRAM_APP_ID') ?: '6'
+        def appHash = properties?.getProperty('TELEGRAM_APP_HASH') ?: System.getenv('TELEGRAM_APP_HASH') ?: 'eb06d4abfb49dc3eeb1aeb98ae0f581e'
 
         buildConfigField 'String', 'BUILD_VERSION_STRING', '"' + verName + '"'
         buildConfigField 'String', 'OFFICIAL_VERSION', '"' + officialVer + '"'
@@ -211,7 +221,6 @@ android {
 
         externalNativeBuild {
             cmake {
-                targets 'tmessages.49', 'twidget'
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-27', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
                 System.getenv('PATH').split(File.pathSeparator).any { path ->
                     var file = Paths.get("${path}${File.separator}ccache${if (OperatingSystem.current().windows) ".exe" else ""}").toFile()
@@ -520,18 +529,16 @@ tasks.register("generateChaquopyBuildJson", ChaquopyBuildJson) {
 androidComponents {
     onVariants(selector().all()) { variant ->
         boolean isPluginFlavor = variant.name.startsWith('plugin')
+        String flavor = isPluginFlavor ? 'plugin' : 'normal'
         variant.outputs.forEach { output ->
+            def abi = output.filters.find { it.filterType.name() == 'ABI' }?.identifier
             if (isPluginFlavor) {
-                def abi = output.filters.find { it.filterType.name() == 'ABI' }?.identifier
                 output.enabled.set(pluginAbis.contains(abi))
             }
-            String gramName = 'NagramXF'
-            String first = String.format('%s-v%s(%s)', gramName, verName, verCode)
+            String arch = abi ?: 'universal'
+            String gramName = 'Yaoigram'
             output.outputFileName.set(
-                output.outputFileName.get()
-                    .replace('TMessagesProj', first)
-                    .replace('-release', '')
-                    .replace('-staging', '')
+                String.format('%s-%s-%s-v%s(%s).apk', gramName, flavor, arch, verName, verCode)
             )
         }
         if (isPluginFlavor) {
@@ -651,7 +658,6 @@ dependencies {
     // (the upstream artifact lacks fork members such as Reflector.dirAll()).
     pluginImplementation 'com.linkedin.dexmaker:dexmaker:2.28.3'
     pluginImplementation 'org.mvel:mvel2:2.5.2.Final'
-    pluginImplementation 'com.google.android.material:material:1.13.0'
     chaquopyAbis.each { abi ->
         chaquopyTargetJni "com.chaquo.python:target:${chaquopyTargetVersion}:${abi}@zip"
     }

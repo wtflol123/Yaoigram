@@ -2,9 +2,9 @@
 <resources>
     <string name="NagramX" translatable="false">Nagram X</string>
     <string name="XChannel">Nagram X Channel</string>
-    <string name="NagramXForkChannel">Nagram XF Channel</string>
+    <string name="NagramXForkChannel">Yaoigram Channel</string>
     <string name="JoinOfficialChannelTitle">Join Official Channel</string>
-    <string name="JoinOfficialChannelMessage">Welcome to Nagram X! Would you like to join the official channel @NagramXF to get the latest updates and news?</string>
+    <string name="JoinOfficialChannelMessage">Welcome to Yaoigram! Would you like to join the official channel @Yaoigram to get the latest updates and news?</string>
     <string name="EnableSaveDeletedMessages">Save Deleted Messages</string>
     <string name="OnceVideoMessageNote">This video message will be kept after viewing.</string>
     <string name="OncePhotoMessageNote">This photo message will be kept after viewing.</string>
@@ -170,7 +170,7 @@
     <string name="Other">Other</string>
     <string name="RestartApp">Restart App</string>
     <string name="ResetSettings">Reset Settings</string>
-    <string name="ResetSettingsAlert">Are you sure you want to reset all N-Settings?</string>
+    <string name="ResetSettingsAlert">Are you sure you want to reset all Yaoi Settings?</string>
     <string name="DontAutoPlayNextVoice">Don\'t Auto Play Next Voice Message</string>
     <string name="SaveToChatSubfolder">Save Attachments by Chat Name</string>
     <string name="MessageColoredBackground">Colorful Message Backgrounds</string>
@@ -505,9 +505,7 @@
     <string name="Plugins">Plugins</string>
     <string name="PluginsEngine">Plugins Engine</string>
     <string name="EnablePluginsEngine">Enable plugins engine</string>
-    <string name="PluginsEmptyTitle">No plugins yet</string>
-    <string name="PluginsEmptyChannelHint">Find trusted plugins in the NagramXF plugin channel.</string>
-    <string name="PluginsOpenChannel">Open plugin channel</string>
+    <string name="PluginsInfo">Install and manage .plugin files here.</string>
     <string name="PluginsNotFound">No plugins found</string>
     <string name="PluginDelete">Delete plugin?</string>
     <string name="PluginDeleteInfo">Delete plugin &lt;b&gt;%1$s&lt;/b&gt;? This action can\'t be undone.</string>

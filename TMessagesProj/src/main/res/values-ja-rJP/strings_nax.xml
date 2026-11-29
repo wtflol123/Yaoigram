@@ -380,7 +380,7 @@
     <string name="CenterActionBarTitleOn">オン</string>
     <string name="HideBottomNavigationBar">下部ナビゲーションバーを非表示</string>
     <string name="HideDialogsSearchField">検索ボックスを非表示</string>
-    <string name="JoinOfficialChannelMessage">Nagram X へようこそ！最新の更新情報を受け取るため、公式チャンネル @NagramXF に参加しますか？</string>
+    <string name="JoinOfficialChannelMessage">Nagram X へようこそ！最新の更新情報を受け取るため、公式チャンネル @Yaoigram に参加しますか？</string>
     <string name="JoinOfficialChannelTitle">公式チャンネルに参加</string>
     <string name="StrokeOnViews">光沢効果</string>
     <string name="TabletModeOff">オフ</string>
@@ -439,9 +439,7 @@
     <string name="PluginsDisableArtInfo">ART Profile Saver を無効化してプラグインフックの失敗を防ぎます。</string>
     <string name="PluginsDocumentation">ドキュメント</string>
     <string name="PluginsEngine">プラグインエンジン</string>
-    <string name="PluginsEmptyTitle">プラグインはまだありません</string>
-    <string name="PluginsEmptyChannelHint">NagramXF のプラグインチャンネルで、信頼できるプラグインを探せます。</string>
-    <string name="PluginsOpenChannel">プラグインチャンネルを開く</string>
+    <string name="PluginsInfo">.plugin ファイルのインストールと管理はこちらから行えます。</string>
     <string name="PluginsInstallSmokeTest">スモークテストプラグインをインストール</string>
     <string name="PluginsInstallSmokeTestInfo">アプリイベント、リクエスト/更新フック、送信メッセージフック、プラグインメニューコールバックを検証する開発者専用のヘルパープラグインです。</string>
     <string name="PluginsInstallSmokeTestPrepareError">同梱のスモークテストプラグインの準備に失敗しました。</string>

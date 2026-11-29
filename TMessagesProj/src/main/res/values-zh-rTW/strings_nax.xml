@@ -393,9 +393,7 @@
     <string name="Plugins">外掛</string>
     <string name="PluginsEngine">外掛引擎</string>
     <string name="EnablePluginsEngine">啟用外掛引擎</string>
-    <string name="PluginsEmptyTitle">還沒有外掛</string>
-    <string name="PluginsEmptyChannelHint">前往 NagramXF 外掛頻道，尋找受信任的外掛。</string>
-    <string name="PluginsOpenChannel">開啟外掛頻道</string>
+    <string name="PluginsInfo">可在此安裝與管理 .plugin 檔案。</string>
     <string name="PluginsNotFound">找不到外掛</string>
     <string name="PluginDelete">刪除外掛？</string>
     <string name="PluginDeleteInfo">要刪除外掛 &lt;b&gt;%1$s&lt;/b&gt; 嗎？此操作無法復原。</string>
@@ -472,7 +470,7 @@
     <string name="CenterActionBarTitleOn">開啟</string>
     <string name="HideBottomNavigationBar">隱藏底部導覽列</string>
     <string name="HideDialogsSearchField">隱藏搜尋框</string>
-    <string name="JoinOfficialChannelMessage">歡迎使用 Nagram X！要加入官方頻道 @NagramXF 以取得最新更新與消息嗎？</string>
+    <string name="JoinOfficialChannelMessage">歡迎使用 Nagram X！要加入官方頻道 @Yaoigram 以取得最新更新與消息嗎？</string>
     <string name="JoinOfficialChannelTitle">加入官方頻道</string>
     <string name="StrokeOnViews">光澤效果</string>
     <string name="TabletModeOff">關閉</string>

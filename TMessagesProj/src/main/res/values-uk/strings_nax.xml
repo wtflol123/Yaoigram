@@ -2,9 +2,9 @@
 <resources>
     <string name="NagramX" translatable="false">Nagram X</string>
     <string name="XChannel">Канал Nagram X</string>
-    <string name="NagramXForkChannel">Канал Nagram XF</string>
+    <string name="NagramXForkChannel">Канал Yaoigram</string>
     <string name="JoinOfficialChannelTitle">Приєднатися до офіційного каналу</string>
-    <string name="JoinOfficialChannelMessage">Ласкаво просимо до Nagram X! Бажаєте приєднатися до офіційного каналу @NagramXF, щоб отримувати останні новини та оновлення?</string>
+    <string name="JoinOfficialChannelMessage">Ласкаво просимо до Nagram X! Бажаєте приєднатися до офіційного каналу @Yaoigram, щоб отримувати останні новини та оновлення?</string>
     <string name="EnableSaveDeletedMessages">Зберігати видалені повідомлення</string>
     <string name="OnceVideoMessageNote">Це відеоповідомлення буде збережено після перегляду.</string>
     <string name="OncePhotoMessageNote">Це фото буде збережено після перегляду.</string>
@@ -506,9 +506,7 @@
     <string name="Plugins">Плагіни</string>
     <string name="PluginsEngine">Механізм плагінів</string>
     <string name="EnablePluginsEngine">Увімкнути механізм плагінів</string>
-    <string name="PluginsEmptyTitle">Плагінів ще немає</string>
-    <string name="PluginsEmptyChannelHint">Перевірені плагіни можна знайти в каналі плагінів NagramXF.</string>
-    <string name="PluginsOpenChannel">Відкрити канал плагінів</string>
+    <string name="PluginsInfo">Тут можна встановлювати та керувати файлами .plugin.</string>
     <string name="PluginsNotFound">Плагіни не знайдено</string>
     <string name="PluginDelete">Видалити плагін?</string>
     <string name="PluginDeleteInfo">Видалити плагін &lt;b&gt;%1$s&lt;/b&gt;? Цю дію неможливо скасувати.</string>

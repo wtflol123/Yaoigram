@@ -8,9 +8,7 @@ Exposes the values the Java host (``PythonPluginsEngine``) reads:
 """
 from __future__ import annotations
 
-from _account_context import _call_account_hook
-
-__version__ = "1.4.9.1"
+__version__ = "1.4.8.0"
 __beta__ = False
 
 version_str = __version__

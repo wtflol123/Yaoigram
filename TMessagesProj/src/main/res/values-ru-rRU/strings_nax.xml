@@ -217,7 +217,7 @@
     <string name="GeminiNotSupport">Gemini не поддерживается на этом устройстве.</string>
     <string name="ReplyInPrivate">Ответить в личном чате</string>
     <string name="TranscribeProviderGeminiPrompt">Промпт (необязательно)</string>
-    <string name="uploadBoost">Увеличить скорость отправки</string>
+    <string name="uploadBoost">Увеличить скорость скачивания</string>
     <string name="HideDividers">Скрыть разделители</string>
     <string name="IconReplacements">Замена значков</string>
     <string name="IconReplacementSolar">Solar от @Design480</string>
@@ -384,7 +384,7 @@
     <string name="CenterActionBarTitleOn">Вкл</string>
     <string name="HideBottomNavigationBar">Скрыть нижнюю панель навигации</string>
     <string name="HideDialogsSearchField">Скрыть поле поиска</string>
-    <string name="JoinOfficialChannelMessage">Добро пожаловать в Nagram X! Хотите присоединиться к официальному каналу @NagramXF, чтобы получать последние обновления и новости?</string>
+    <string name="JoinOfficialChannelMessage">Добро пожаловать в Nagram X! Хотите присоединиться к официальному каналу @Yaoigram, чтобы получать последние обновления и новости?</string>
     <string name="JoinOfficialChannelTitle">Присоединиться к официальному каналу</string>
     <string name="StrokeOnViews">Эффекты бликов</string>
     <string name="TabletModeOff">Выкл</string>
@@ -443,9 +443,7 @@
     <string name="PluginsDisableArtInfo">Отключает ART Profile Saver для предотвращения сбоев hooks плагинов.</string>
     <string name="PluginsDocumentation">Документация</string>
     <string name="PluginsEngine">Система плагинов</string>
-    <string name="PluginsEmptyTitle">Плагинов пока нет</string>
-    <string name="PluginsEmptyChannelHint">Проверенные плагины можно найти в канале плагинов NagramXF.</string>
-    <string name="PluginsOpenChannel">Открыть канал плагинов</string>
+    <string name="PluginsInfo">Установка и управление .plugin файлами.</string>
     <string name="PluginsInstallSmokeTest">Установить smoke-test плагин</string>
     <string name="PluginsInstallSmokeTestInfo">Вспомогательный плагин только для разработчиков для проверки событий приложения, hooks запросов/обновлений, hooks отправки сообщений, и callbacks меню плагинов.</string>
     <string name="PluginsInstallSmokeTestPrepareError">Не удалось подготовить встроенный smoke-test плагин.</string>

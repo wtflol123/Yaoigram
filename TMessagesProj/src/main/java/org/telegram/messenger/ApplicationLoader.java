@@ -66,6 +66,7 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.plugins.PluginsConstants;
 import com.exteragram.messenger.plugins.PluginsController;
+import com.exteragram.messenger.plugins.utils.NativeCrashHandler;
 
 import static android.os.Build.VERSION.SDK_INT;
 
@@ -116,9 +117,6 @@ public class ApplicationLoader extends Application {
         }
         if (applicationContext == null) {
             applicationContext = base;
-        }
-        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
-            return;
         }
         BuildVars.loadLogsEnabled(applicationContext);
         // Keep the default handler chain (plugin crash attribution, Crashlytics) alive for main-thread crashes.
@@ -245,6 +243,11 @@ public class ApplicationLoader extends Application {
         }
         applicationInited = true;
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
+        try {
+            NativeCrashHandler.init(NativeCrashHandler.getCrashFlagPath());
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
 
         try {
             LocaleController.getInstance(); //TODO improve
@@ -333,10 +336,6 @@ public class ApplicationLoader extends Application {
             DownloadController.getInstance(a);
         }
         BillingController.getInstance().startConnection();
-        // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
-        // frame does not wait for it.
-        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
-                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 3000);
     }
 
     public ApplicationLoader() {
@@ -353,11 +352,6 @@ public class ApplicationLoader extends Application {
         }
 
         super.onCreate();
-
-        // The widget engine's isolated process has no files, network or accounts: none of the client starts there.
-        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
-            return;
-        }
 
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();

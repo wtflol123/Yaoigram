@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="NekoSettings">N-Settings</string>
+    <string name="NekoSettings">Yaoi Settings</string>
     <string name="IPv6">Prefer IPv6</string>
     <string name="MessageMenu">Message Menu</string>
     <string name="HidePhone">Hide Phone Number</string>
@@ -111,10 +111,10 @@
     <string name="DatacenterStatus">Datacenter Status</string>
     <string name="enhancedFileLoader">Download Speed Boost</string>
     <string name="MapProviderOpenFreeMap">Use OpenFreeMap instead of Google Maps</string>
-    <string name="UnknownNekoSettingsOption">There is no such N-Settings option.</string>
+    <string name="UnknownNekoSettingsOption">There is no such Yaoi Settings option.</string>
     <string name="PasscodeNeeded">You have to enable passcode lock first</string>
     <string name="PasscodeNeko">Passcode</string>
-    <string name="PasscodeShowInSettings">Show in N-Settings</string>
+    <string name="PasscodeShowInSettings">Show in Yaoi Settings</string>
     <string name="PasscodeShowInSettingsAbout">After hiding, you can **ONLY** open this page by link:</string>
     <string name="PasscodeSet">Set passcode</string>
     <string name="PasscodeEdit">Change passcode</string>
@@ -153,7 +153,7 @@
     <string name="ClearRecentChats">Clear recent chats</string>
     <string name="ClearRecentChatAlert">Do you want to clear your recent chats?</string>
     <string name="CloudConfig">Cloud Sync</string>
-    <string name="CloudConfigDesc">Save your N-Settings to Telegram cloud.</string>
+    <string name="CloudConfigDesc">Save your Yaoi Settings to Telegram cloud.</string>
     <string name="CloudConfigSyncDate">Last synced: %s, cloud: %s</string>
     <string name="CloudConfigSyncDateNever">never</string>
     <string name="CloudConfigSync">Sync to cloud</string>
@@ -162,7 +162,7 @@
     <string name="CloudConfigRestoreShort">Restore</string>
     <string name="CloudConfigSyncing">Syncing...</string>
     <string name="CloudConfigAutoSync">Auto sync</string>
-    <string name="CloudConfigAutoSyncDesc">Sync to cloud automatically after making changes to N-Settings.</string>
+    <string name="CloudConfigAutoSyncDesc">Sync to cloud automatically after making changes to Yaoi Settings.</string>
     <string name="CloudConfigSyncFailed">Failed to sync settings to cloud</string>
     <string name="CloudConfigRestoreFailed">Failed to restore settings from cloud</string>
     <string name="CopyCallback">Copy Callback Data</string>
@@ -273,7 +273,7 @@
     <string name="Chat">Chats</string>
     <string name="Appearance">Appearance</string>
     <string name="Donate">Donate</string>
-    <string name="DonateDesc">If you like Nagram XF, please consider supporting development.</string>
+    <string name="DonateDesc">If you like Yaoigram, please consider supporting development.</string>
     <string name="DonateAfdian">Afdian</string>
     <string name="DonateKoFi">Ko-fi</string>
     <string name="DonateInfo">Like this client? **Support development**</string>

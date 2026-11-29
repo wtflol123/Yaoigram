@@ -508,10 +508,6 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         avatarOptionsMenuItem = menuItem;
     }
 
-    public boolean isAvatarOptionsMenuItem(ActionBarMenuItem item) {
-        return item != null && item == avatarOptionsMenuItem;
-    }
-
     public ButtonBounce bounce = new ButtonBounce(this);
     private Runnable onLongClick = () -> {
         pressed = false;
@@ -1269,7 +1265,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     private boolean showingSavedMessagesHint;
 
     public void updateSubtitle(boolean animated) {
-        if (parentFragment == null || parentFragment.isFeedSearch()) {
+        if (parentFragment == null) {
             return;
         }
         if (parentFragment.getChatMode() == ChatActivity.MODE_EDIT_BUSINESS_LINK) {

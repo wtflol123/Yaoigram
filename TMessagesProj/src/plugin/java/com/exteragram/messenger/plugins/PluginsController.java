@@ -327,14 +327,8 @@ public class PluginsController implements PluginsHooks {
         return hasAvailablePluginsEngine();
     }
 
-    private static volatile boolean nativeStartupChecked;
-
-    public static boolean canInitializeNativeRuntime() {
-        return nativeStartupChecked && isPluginEngineSupported() && ExteraConfig.pluginsEngine && !ExteraConfig.pluginsSafeMode;
-    }
-
     public static void applyArtOpts() {
-        if (ExteraConfig.pluginsDisableArtOpts && canInitializeNativeRuntime() && XposedBridge.isNativeAvailable()) {
+        if (ExteraConfig.pluginsDisableArtOpts && isPluginEngineSupported()) {
             try {
                 XposedBridge.disableProfileSaver();
             } catch (Throwable t) {
@@ -344,7 +338,7 @@ public class PluginsController implements PluginsHooks {
     }
 
     public static boolean isPluginNativeRuntimeAvailable() {
-        return XposedBridge.isNativeAvailable();
+        return de.robv.android.xposed.XposedBridge.isNativeAvailable();
     }
 
     public static boolean isPluginRuntimeOperational() {
@@ -611,7 +605,6 @@ public class PluginsController implements PluginsHooks {
     }
 
     public void init(Runnable runnable) {
-        nativeStartupChecked = false;
         if (!isPluginEngineSupported() || !ExteraConfig.pluginsEngine) {
             if (runnable != null) {
                 runnable.run();
@@ -619,11 +612,17 @@ public class PluginsController implements PluginsHooks {
             return;
         }
 
+        NativeCrashHandler.checkAndHandleNativeCrash();
+        applyArtOpts();
+        watchdog.start();
+        if (Utilities.pluginsQueue == null || !Utilities.pluginsQueue.isAlive()) {
+            Utilities.pluginsQueue = new DispatchQueue("pluginsQueue");
+        }
+        if (preferences == null && ApplicationLoader.applicationContext != null) {
+            preferences = ApplicationLoader.applicationContext.getSharedPreferences("plugin_settings", 0);
+        }
+
         try {
-            if (preferences == null) {
-                preferences = getPluginSettingsPreferences();
-            }
-            NativeCrashHandler.checkAndHandleNativeCrash();
             boolean hadCrash = preferences != null && preferences.getBoolean(PREF_PENDING_CRASH, false);
             String crashedPluginId = preferences != null ? preferences.getString(PREF_CRASHED_PLUGIN_ID, null) : null;
             String safeModeReason = preferences != null ? preferences.getString(PREF_SAFE_MODE_REASON, null) : null;
@@ -652,22 +651,7 @@ public class PluginsController implements PluginsHooks {
                     }, 800);
                 }
             }
-            nativeStartupChecked = preferences != null;
-        } catch (Exception e) {
-            FileLog.e("Failed to check plugin crash state; skipping native hook initialization.", e);
-        }
-
-        if (canInitializeNativeRuntime()) {
-            try {
-                XposedBridge.ensureInitialized();
-                applyArtOpts();
-            } catch (Throwable t) {
-                FileLog.e("Failed to initialize native hook runtime.", t);
-            }
-        }
-        watchdog.start();
-        if (Utilities.pluginsQueue == null || !Utilities.pluginsQueue.isAlive()) {
-            Utilities.pluginsQueue = new DispatchQueue("pluginsQueue");
+        } catch (Exception ignored) {
         }
 
         pluginsDir = new File(ApplicationLoader.getFilesDirFixed(), PluginsConstants.PLUGINS);
@@ -1254,17 +1238,15 @@ public class PluginsController implements PluginsHooks {
     }
 
     public void executeOnAppEvent(String eventName) {
-        runOnPluginsQueue(() -> {
-            if (!isPluginEngineAvailable()) {
-                return;
+        if (!isPluginEngineAvailable()) {
+            return;
+        }
+        FileLog.d("Execute scripts on app event " + eventName);
+        for (PluginsEngine engine : engines.values()) {
+            if (engine != null) {
+                engine.executeOnAppEvent(eventName);
             }
-            FileLog.d("Execute scripts on app event " + eventName);
-            for (PluginsEngine engine : engines.values()) {
-                if (engine != null) {
-                    engine.executeOnAppEvent(eventName);
-                }
-            }
-        });
+        }
     }
 
     List<String> getInterestedPluginIds(String hookName) {

@@ -51,6 +51,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     private static final float MENU_RADIUS = 22;
 
     private float glassColorsFactor = 1f;
+    private PopupSwipeBackLayout swipeBackListening;
     private final BlurredBackgroundColorProvider glassColors = new BlurredBackgroundColorProvider() {
         @Nullable
         private BlurredBackgroundColorProvider base() {
@@ -147,8 +148,6 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     private final java.util.WeakHashMap<MenuOverlayHost, BlurredBackgroundDrawable> glasses = new java.util.WeakHashMap<>();
     /** See {@link MenuOverlayHost#isMenuFromPillBelow()}. */
     private boolean pillBelow;
-    /** See {@link MenuOverlayHost#isMenuCentered()}. */
-    private boolean centered;
     private final Paint fallbackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dimPaint = new Paint();
 
@@ -209,7 +208,6 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         this.bar = bar;
         this.item = item;
         pillBelow = bar.isMenuFromPillBelow();
-        centered = bar.isMenuCentered();
         if (this.content != content) {
             if (this.content != null) {
                 AndroidUtilities.removeFromParent(this.content);
@@ -315,7 +313,6 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         final Drawable background;
         final Drawable backgroundDrawable;
         final int backgroundColor;
-        final ActionBarPopupWindow.onSizeChangedListener sizeChangedListener;
         final int paddingLeft, paddingTop, paddingRight, paddingBottom;
 
         PopupState(ActionBarPopupWindow.ActionBarPopupWindowLayout layout) {
@@ -323,7 +320,6 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             background = layout.getBackground();
             backgroundDrawable = layout.getBackgroundDrawable();
             backgroundColor = layout.getBackgroundColor();
-            sizeChangedListener = layout.getOnSizeChangedListener();
             paddingLeft = layout.getPaddingLeft();
             paddingTop = layout.getPaddingTop();
             paddingRight = layout.getPaddingRight();
@@ -331,7 +327,6 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         }
 
         void restore() {
-            layout.setOnSizeChangedListener(sizeChangedListener);
             layout.setBackground(background);
             layout.setBackgroundDrawable(backgroundDrawable);
             if (backgroundDrawable != null) {
@@ -351,15 +346,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             }
         }
         if (!saved) {
-            final PopupState state = new PopupState(layout);
-            popupStates.add(state);
-            // The glass follows visible bounds, including size changes within an already open page.
-            layout.setOnSizeChangedListener(() -> {
-                invalidate();
-                if (state.sizeChangedListener != null) {
-                    state.sizeChangedListener.onSizeChanged();
-                }
-            });
+            popupStates.add(new PopupState(layout));
         }
         layout.setBackground(null);
         layout.setBackgroundDrawable(null);
@@ -390,6 +377,11 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         if (swipeBack != null) {
             swipeBack.closeForeground(false);
             swipeBack.setForegroundOnGlass(true);
+            if (swipeBackListening != swipeBack) {
+                // a nested page changes the size of the glass: the page's own redraws do not reach this view's drawing
+                swipeBackListening = swipeBack;
+                swipeBack.addOnSwipeBackProgressListener((layout, toProgress, progress) -> invalidate());
+            }
             // the nested pages are popups of their own: their background would be a card inside the glass
             for (int i = 1; i < swipeBack.getChildCount(); i++) {
                 if (swipeBack.getChildAt(i) instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) {
@@ -524,8 +516,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final int width = MeasureSpec.getSize(widthMeasureSpec), height = MeasureSpec.getSize(heightMeasureSpec);
         setMeasuredDimension(width, height);
-        // a closed menu keeps its content here; a parent measuring gone children too (a sheet's) measures it without a host
-        if (bar != null && content != null && content.getParent() == this) {
+        if (content != null && content.getParent() == this) {
             computeStartRect();
             final int maxHeight = pillBelow
                 ? (int) (startRect.bottom - AndroidUtilities.statusBarHeight - dp(16))
@@ -536,7 +527,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
 
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-        if (bar != null && content != null && content.getParent() == this) {
+        if (content != null && content.getParent() == this) {
             computeStartRect();
             final int w = content.getMeasuredWidth(), h = content.getMeasuredHeight();
             if (pillBelow) {
@@ -544,11 +535,6 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
                 final int l = (int) Math.max(dp(8), Math.min(getWidth() - dp(8) - w, startRect.centerX() - w / 2f));
                 final int b = (int) startRect.bottom;
                 content.layout(l, b - h, l + w, b);
-            } else if (centered) {
-                // centred on the button, moved in at the edges of the screen
-                final int t = getContentTop();
-                final int l = (int) Math.max(dp(8), Math.min(getWidth() - dp(8) - w, startRect.centerX() - w / 2f));
-                content.layout(l, t, l + w, t + h);
             } else {
                 final int r = (int) startRect.right, t = getContentTop();
                 final int l = Math.max(dp(8), r - w);
@@ -624,8 +610,8 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
 
         // the one glass shape: the button's pill stretched into the menu
         final int p = dp(6);
-        // an action mode button (or a bare icon) has no glass of its own: the menu's glass appears over its pill
-        final float glassAlpha = startFromPill && bar.hasButtonGlass() ? 1f : Utilities.clamp01(m / 0.25f);
+        // an action mode button has no glass of its own: the menu's glass appears over its pill
+        final float glassAlpha = startFromPill ? 1f : Utilities.clamp01(m / 0.25f);
         if (glass != null) {
             // from the color of the button's glass (a tinted header) to the menu's
             glassColorsFactor = startFromPill ? Utilities.clamp01(m) : 1f;
@@ -662,7 +648,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         // the buttons (the whole pill, or just this button) fade and shrink away inside the shape (the first ~30%),
         // come back while the items are still fading out on closing
         final float ia = 1f - Utilities.clamp01(m / (opened ? 0.3f : 0.7f));
-        final View icon = startFromPill ? bar.getMenuPillContent(item) : item.getIconView();
+        final View icon = startFromPill ? bar.getMenuView() : item.getIconView();
         if (ia > 0.004f && icon != null) {
             computeViewRect(icon, tmpRect);
             final float s = 1f - 0.15f * Utilities.clamp01(m / 0.3f);
@@ -693,13 +679,8 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             // the width leads: a content scaled with it never sticks out of the sides of the shape
             final float cs = Math.max(0.3f, shapeRect.width() / Math.max(1f, endRect.width()));
             saveFaded(canvas, shapeRect.left, shapeRect.top, shapeRect.right, shapeRect.bottom, ca);
-            if (centered) {
-                canvas.translate(shapeRect.centerX() - endRect.centerX(), shapeRect.top - endRect.top);
-                canvas.scale(cs, cs, endRect.centerX(), endRect.top);
-            } else {
-                canvas.translate(shapeRect.right - endRect.right, shapeRect.top - endRect.top);
-                canvas.scale(cs, cs, endRect.right, endRect.top);
-            }
+            canvas.translate(shapeRect.right - endRect.right, shapeRect.top - endRect.top);
+            canvas.scale(cs, cs, endRect.right, endRect.top);
             super.dispatchDraw(canvas);
             canvas.restore();
         }

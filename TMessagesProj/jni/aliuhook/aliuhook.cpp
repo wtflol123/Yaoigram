@@ -628,17 +628,15 @@ JNIEXPORT jboolean JNICALL Java_de_robv_android_xposed_XposedBridge_makeClassInh
     return lsplant::MakeClassInheritable(env, cls) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jboolean JNICALL Java_de_robv_android_xposed_XposedBridge_initRuntime(
+// Forces the one-time native runtime initialization (shadowhook + LSPlant).
+// Used by AliuHookInitProvider to warm the runtime before Application.onCreate.
+JNIEXPORT void JNICALL Java_de_robv_android_xposed_XposedBridge_initRuntime(
     JNIEnv *env, jclass) {
-    if (!EnsureInitialized(env)) {
-        LOGE("initRuntime: native runtime initialization failed");
-        return JNI_FALSE;
-    }
+    EnsureInitialized(env);
     LOGI("initRuntime: native runtime ready");
-    return JNI_TRUE;
 }
 
-JNIEXPORT jboolean JNICALL Java_de_robv_android_xposed_XposedBridge_disableHiddenApiRestrictions0(
+JNIEXPORT jboolean JNICALL Java_de_robv_android_xposed_XposedBridge_disableHiddenApiRestrictions(
     JNIEnv *env, jclass) {
     if (!EnsureInitialized(env)) {
         return JNI_FALSE;
@@ -646,7 +644,7 @@ JNIEXPORT jboolean JNICALL Java_de_robv_android_xposed_XposedBridge_disableHidde
     return DisableHiddenApiRestrictionsInternal(env) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jboolean JNICALL Java_de_robv_android_xposed_XposedBridge_disableProfileSaver0(
+JNIEXPORT jboolean JNICALL Java_de_robv_android_xposed_XposedBridge_disableProfileSaver(
     JNIEnv *env, jclass) {
     if (!EnsureInitialized(env)) {
         return JNI_FALSE;

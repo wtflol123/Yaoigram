@@ -137,7 +137,6 @@ public class BaseNekoXSettingsActivity extends BaseFragment {
         FrameLayout frameLayout = (FrameLayout) fragmentView;
 
         listView = createListView(context);
-        listView.setUseBlurTopPadding(!simple);
         listView.setVerticalScrollBarEnabled(false);
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
 
@@ -599,6 +598,9 @@ public class BaseNekoXSettingsActivity extends BaseFragment {
             View view = onCreateCustomViewHolder(parent, viewType);
             if (view == null) {
                 view = createDefaultViewByType(viewType);
+            }
+            if (view == null) {
+                view = new View(mContext);
             }
             if (viewType == CellGroup.ITEM_TYPE_TEXT && view instanceof TextInfoPrivacyCell textInfoPrivacyCell) {
                 styleTextInfoPrivacyCell(textInfoPrivacyCell);

@@ -1,25 +1,21 @@
-# Nagram XF
+# Yaoigram
 
-A fork of [Nagram X](https://github.com/risin42/NagramX) with additional features.
+A fork of [Nagram XF](https://github.com/Keeperorowner/NagramXF) with additional features.
 Includes most features from exteraGram and AyuGram.
 
-## Sponsor
-
-* [爱发电](https://ifdian.net/a/nagramxf)
-* [Ko-fi](https://ko-fi.com/nagramxf)
 
 ## Download
 
-* [Telegram Channel](https://t.me/NagramXF)
-* [Telegram Beta Channel](https://t.me/NagramXFBetaAPKs)
-* [GitHub Releases](https://github.com/Keeperorowner/NagramXF/releases)
+* [Telegram Channel](https://t.me/Yaoigram)
+* [CI Channel](https://t.me/Yaoigram_CI)
+* [GitHub Releases](https://github.com/wtflol123/Yaoigram/releases)
 
 ## Compilation Guide
 
 1. Clone the repository with its submodules:
 
     ```bash
-    git clone --recursive --shallow-submodules https://github.com/Keeperorowner/NagramXF.git NagramXF
+    git clone --recursive --shallow-submodules https://github.com/wtflol123/Yaoigram.git Yaoigram
     ```
 
     If you already cloned the repository without submodules, run:
@@ -60,7 +56,7 @@ For the functionality obtained through reverse engineering in this section, I li
 
 ## Acknowledgments
 
-- [NagramX](https://github.com/risin42/NagramX)
+- [NagramXF](https://github.com/Keeperorowner/NagramXF)
 - [AyuGram](https://github.com/AyuGram/AyuGram4A)
 - [Cherrygram](https://github.com/arsLan4k1390/Cherrygram)
 - [exteraGram](https://github.com/exteraSquad/exteraGram)

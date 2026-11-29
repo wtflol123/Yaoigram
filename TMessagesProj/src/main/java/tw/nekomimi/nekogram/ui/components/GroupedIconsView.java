@@ -56,8 +56,7 @@ public class GroupedIconsView extends ActionRow {
                 allowReplyPm ? v -> {
                     chatActivity.processSelectedOption(OPTION_REPLY_PM);
                     return true;
-                } : null,
-                R.string.Reply, allowReplyPm ? R.string.ReplyInPrivate : 0
+                } : null
         ));
 
         if (allowCopy) {
@@ -106,8 +105,7 @@ public class GroupedIconsView extends ActionRow {
                     allowForward ? v -> {
                         chatActivity.processSelectedOption(OPTION_FORWARD_NOQUOTE);
                         return true;
-                    } : null,
-                    R.string.Forward, allowForward ? R.string.NoQuoteForward : 0
+                    } : null
             ));
         }
 
@@ -116,7 +114,7 @@ public class GroupedIconsView extends ActionRow {
 
     private static ActionRow.ActionItem simpleItem(ChatActivity chatActivity, int icon, int option, boolean enabled) {
         View.OnClickListener clickListener = v -> chatActivity.processSelectedOption(option);
-        return new ActionRow.ActionItem(icon, enabled, clickListener, null, actionLabel(option), 0);
+        return new ActionRow.ActionItem(icon, enabled, clickListener);
     }
 
     private static ActionRow.ActionItem copyItem(ChatActivity chatActivity, int icon, int option, Integer longOption, boolean enabled) {
@@ -125,19 +123,6 @@ public class GroupedIconsView extends ActionRow {
             chatActivity.processSelectedOption(longOption);
             return true;
         };
-        return new ActionRow.ActionItem(icon, enabled, clickListener, longClickListener,
-                actionLabel(option), longOption == null ? 0 : actionLabel(longOption));
-    }
-
-    private static int actionLabel(int option) {
-        return switch (option) {
-            case OPTION_DELETE -> R.string.Delete;
-            case OPTION_COPY -> R.string.Copy;
-            case OPTION_COPY_PHOTO -> R.string.CopyPhoto;
-            case OPTION_COPY_PHOTO_AS_STICKER -> R.string.CopyPhotoAsSticker;
-            case OPTION_COPY_LINK, OPTION_COPY_LINK_PM -> R.string.CopyLink;
-            case OPTION_EDIT -> R.string.Edit;
-            default -> 0;
-        };
+        return new ActionRow.ActionItem(icon, enabled, clickListener, longClickListener);
     }
 }

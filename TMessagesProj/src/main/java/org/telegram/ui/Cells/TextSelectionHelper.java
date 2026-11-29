@@ -1619,12 +1619,12 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 }
                 MenuItem copyItem = menu.findItem(android.R.id.copy);
                 if (copyItem != null) {
-                    copyItem.setVisible(canCopy());
+                    copyItem.setVisible(true || canCopy());
                 }
                 MenuItem selectAllItem = menu.findItem(android.R.id.selectAll);
                 if (selectAllItem != null && selectedView != null) {
                     CharSequence charSequence = getText(selectedView, false);
-                    if (!canCopy()) {
+                    if (false && !canCopy()) {
                         selectAllItem.setVisible(false);
                     } else if (forceShowSelectAll()) {
                         selectAllItem.setVisible(true);

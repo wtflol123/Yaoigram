@@ -48,7 +48,7 @@
     <string name="CheckAllForum">포럼 추가</string>
     <string name="DecorationNone">없음</string>
     <string name="ChatDecoration">채팅 꾸미기</string>
-    <string name="NeedChangeNekoSettings">N-Settings를 변경해야 합니다</string>
+    <string name="NeedChangeNekoSettings">Yaoi Settings를 변경해야 합니다</string>
     <string name="DoNotUnarchiveBySwipe">스와이프로 보관 해제 비활성화</string>
     <string name="DefaultDeleteMenu">기본 삭제 메뉴</string>
     <string name="DisableStories">스토리 비활성화</string>

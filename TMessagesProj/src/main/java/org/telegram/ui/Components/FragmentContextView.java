@@ -1663,8 +1663,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         if (!show) {
             lastLocationSharingCount = -1;
             AndroidUtilities.cancelRunOnUIThread(checkLocationRunnable);
-            // onDetachedFromWindow resets visible without hiding the view, so hide it on attach anyway
-            if (visible || create) {
+            if (visible) {
                 visible = false;
                 if (create) {
                     if (getVisibility() != GONE) {

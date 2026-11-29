@@ -36,17 +36,12 @@ public interface MenuOverlayHost {
 
     /**
      * The glass the menu of {@code item} grows out of, in this view: true for the whole pill of the buttons
-     * (then {@link #getMenuPillContent(ActionBarMenuItem)} is drawn by the overlay), false for a circle around the item.
+     * (then {@link #getMenuView()} is drawn by the overlay), false for a circle around the item.
      */
     boolean getMenuItemGlassRect(ActionBarMenuItem item, RectF out);
 
-    /** The menu's ordinary button strip. */
+    /** The pill with its buttons, drawn by the overlay while a menu grows out of it. */
     View getMenuView();
-
-    /** The foreground of the pill from which this item opens its menu. */
-    default View getMenuPillContent(ActionBarMenuItem item) {
-        return getMenuView();
-    }
 
     /** The overlay draws the glass of {@code item} while its menu is shown; null when it has closed. */
     void setMenuOverlay(@Nullable SimpleActionBarMenuOverlay overlay, @Nullable ActionBarMenuItem item);
@@ -69,19 +64,6 @@ public interface MenuOverlayHost {
      */
     default boolean isMenuFromPillBelow() {
         return false;
-    }
-
-    /**
-     * The menu growing down out of a button is centred on it, as far as the screen lets it (a filter pill in a row);
-     * otherwise its right edge stays on the button's, as from the header's buttons at the right.
-     */
-    default boolean isMenuCentered() {
-        return false;
-    }
-
-    /** Whether the button the menu grows out of is on glass; without it the menu's glass appears as it grows (a bare icon). */
-    default boolean hasButtonGlass() {
-        return true;
     }
 
     /** How far above the top of the button's glass a menu growing down out of it starts. */

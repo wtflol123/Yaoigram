@@ -5614,7 +5614,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 if (keyboardVisible) closeKeyboard();
                 else if (isPopupShowing()) hidePopup(false);
-                Client aiClient = new Client.Builder().account(currentAccount).build();
+                Client aiClient = new Client.Builder().build();
                 ResponseAlert.showAlert(parentFragment, aiClient, getEditField().getText().toString(), AiConfig.saveHistory, false, null, () -> {}, (prompt, response, rich) ->
                         insertAiResponse(prompt, response, rich)).setDimBehind(true);
             }));
@@ -7096,12 +7096,7 @@ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         if (audioVideoSendButton != null) {
             audioVideoSendButton.setState(ChatActivityEnterViewAnimatedIconView.State.VOICE, false);
         }
-        // the new view didn't run recordAudioVideoRunnable: without this the record button ignores the send tap
-        calledRecordRunnable = true;
         recordingAudioVideo = true;
-        if (delegate != null) {
-            delegate.needStartRecordAudio(1);
-        }
         updateRecordInterface(RECORD_STATE_ENTER, true);
         if (once) {
             voiceOnce = true;

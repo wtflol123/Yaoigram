@@ -624,13 +624,7 @@ public abstract class WidePosts {
             restoreGroupedLayout(grouped);
             return;
         }
-        final boolean compactIncoming = !grouped.messages.get(0).isOutOwner() && grouped.messages.get(0).isCompactMode();
-        // Compact rows already have matching pixel positions and cell spans.
-        if (compactIncoming && !grouped.hasSibling) {
-            restoreGroupedLayout(grouped);
-            return;
-        }
-        final boolean withAvatar = !compactIncoming && (shouldEmbedProfileAvatar(primary) || shouldSuppressExternalAvatar(primary));
+        boolean withAvatar = shouldEmbedProfileAvatar(primary) || shouldSuppressExternalAvatar(primary);
         for (MessageObject.GroupedMessagePosition position : grouped.posArray) {
             if (position == null) {
                 continue;
@@ -665,8 +659,7 @@ public abstract class WidePosts {
             position.leftSpanOffset = hadOffset ? Math.max(0, target - scaledWidth) : 0;
         }
         normalizeGroupRows(grouped, target, withAvatar);
-        final int remainder = GROUP_GRID - target;
-        final int rowEnd = primary.isOutOwner() ? MessageObject.POSITION_FLAG_LEFT : MessageObject.POSITION_FLAG_RIGHT;
+        int remainder = GROUP_GRID - target;
         boolean changed = false;
         for (MessageObject.GroupedMessagePosition position : grouped.posArray) {
             if (position == null) {
@@ -676,14 +669,9 @@ public abstract class WidePosts {
             if (state == null) {
                 continue;
             }
-            if (state.spanSize == GROUP_GRID) {
-                // Stacked siblings draw at an offset inside a full-span cell.
-                position.spanSize = GROUP_GRID;
-            } else {
-                position.spanSize = position.pw;
-                if ((position.flags & rowEnd) != 0) {
-                    position.spanSize += remainder;
-                }
+            position.spanSize = position.pw;
+            if (withAvatar && (position.flags & 2) != 0) {
+                position.spanSize = position.pw + remainder;
             }
             state.scaledForWidth = parentWidth;
             changed |= state.apply(position);

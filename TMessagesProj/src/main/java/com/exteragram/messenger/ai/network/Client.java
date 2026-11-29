@@ -17,10 +17,6 @@ import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.SharedConfig;
-import org.telegram.messenger.UserConfig;
-import org.telegram.messenger.Utilities;
-
-import java.nio.charset.StandardCharsets;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -31,6 +27,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import okhttp3.Call;
 import tw.nekomimi.nekogram.llm.net.OpenAICompatClient;
@@ -46,16 +44,14 @@ public class Client {
     private static final int MAX_HISTORY_MESSAGES = 32;
     private static final int MAX_HISTORY_CHARS = 24000;
 
-    private final int account;
     private final Service serviceOverride;
     private final Float temperatureOverride;
     private final Role roleOverride;
-    private final ConcurrentHashMap<String, AiConfig.HistorySnapshot> savedTurns = new ConcurrentHashMap<>();
+    private final AtomicBoolean isGenerating = new AtomicBoolean(false);
     private final ConcurrentHashMap<String, ExecutorService> activeRequests = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Call> activeCalls = new ConcurrentHashMap<>();
 
     private Client(Builder builder) {
-        this.account = builder.account;
         this.serviceOverride = builder.serviceOverride;
         this.roleOverride = builder.roleOverride;
         this.temperatureOverride = builder.temperatureOverride;
@@ -69,41 +65,16 @@ public class Client {
         return getResponse(prompt, false, false, null, callback);
     }
 
-    private Role getSelectedRole() {
-        return roleOverride != null ? roleOverride
-                : serviceOverride == null ? AiController.getInstance().getSelectedRole() : null;
-    }
-
-    private String getHistoryContext(Service service, Role role) {
-        JSONArray identity = new JSONArray();
-        identity.put(UserConfig.getInstance(account).getClientUserId());
-        identity.put(service.getUrl());
-        identity.put(service.getModel());
-        identity.put(service.getKey());
-        identity.put(service.getProtocol());
-        identity.put(service.isReasoningEnabled());
-        identity.put(role != null ? role.getName() : JSONObject.NULL);
-        identity.put(role != null ? role.getPrompt() : JSONObject.NULL);
-        return Utilities.bytesToHex(Utilities.computeSHA256(identity.toString().getBytes(StandardCharsets.UTF_8)));
-    }
-
     public String getResponse(String prompt, boolean useHistory, boolean stream, String imagePath, GenerationCallback callback) {
-        Service selected = getSelectedService();
-        Service service = new Service(selected.getUrl(), selected.getModel(), selected.getKey(),
-                selected.getProtocol(), selected.isReasoningEnabled());
-        Role selectedRole = getSelectedRole();
-        Role role = selectedRole != null ? new Role(selectedRole.getName(), selectedRole.getPrompt()) : null;
-        AiConfig.HistorySnapshot history = useHistory ? AiConfig.beginConversation(getHistoryContext(service, role)) : null;
         String requestId = UUID.randomUUID().toString();
         ExecutorService executor = Executors.newSingleThreadExecutor();
         activeRequests.put(requestId, executor);
-        executor.execute(() -> executeRequest(prompt, stream, imagePath, requestId, service, role, history, callback));
+        executor.execute(() -> executeRequest(prompt, stream, useHistory, imagePath, requestId, callback));
         return requestId;
     }
 
-    private void executeRequest(String prompt, boolean stream, String imagePath, String requestId,
-                                Service service, Role role, AiConfig.HistorySnapshot history, GenerationCallback callback) {
-        if (!activeRequests.containsKey(requestId)) return;
+    private void executeRequest(String prompt, boolean stream, boolean useHistory, String imagePath, String requestId, GenerationCallback callback) {
+        isGenerating.set(true);
         try {
             byte[] imageData = null;
             String mimeType = null;
@@ -115,49 +86,40 @@ public class Client {
                 }
             }
 
-            boolean nativeProtocol = isNativeProtocol(service);
-            String baseUrl = nativeProtocol ? resolveNativeBaseUrl(service) : resolveBaseUrl(service);
-            ArrayList<Message> conversationHistory = history != null
-                    ? trimConversationHistory(history.messages) : new ArrayList<>();
+            Service service = getSelectedService();
+            String baseUrl = resolveBaseUrl(service);
+            ArrayList<Message> conversationHistory = new ArrayList<>();
+            if (useHistory) {
+                conversationHistory.addAll(trimConversationHistory(AiConfig.getConversationHistory()));
+            }
 
             Message userMessage = new Message("user", prompt, imageData, mimeType);
-            String requestJson = nativeProtocol
-                    ? createNativeRequestJson(service, role, userMessage, stream, history != null, conversationHistory)
-                    : createRequestJson(service, role, baseUrl, userMessage, stream, history != null, conversationHistory);
+            String requestJson = createRequestJson(service, baseUrl, userMessage, stream, useHistory, conversationHistory);
             if (baseUrl == null || requestJson == null) {
                 notifyErrorAndFinish(requestId, callback, 500, "Failed to create request body");
                 return;
             }
 
-            Call call = nativeProtocol
-                    ? NativeChatClient.newCall(HttpClient.INSTANCE.getLlmStreamInstance(), service.getProtocol(), baseUrl, service.getKey(), service.getModel(), requestJson, stream)
-                    : OpenAICompatClient.newChatCompletionsCall(HttpClient.INSTANCE.getLlmStreamInstance(), baseUrl, service.getKey(), requestJson);
+            Call call = OpenAICompatClient.newChatCompletionsCall(HttpClient.INSTANCE.getLlmStreamInstance(), baseUrl, service.getKey(), requestJson);
             if (call == null) {
                 notifyErrorAndFinish(requestId, callback, 500, "Failed to create request");
                 return;
             }
             activeCalls.put(requestId, call);
-            if (!activeRequests.containsKey(requestId)) {
-                activeCalls.remove(requestId, call);
-                call.cancel();
-                return;
-            }
 
             if (stream) {
-                streamResponse(call, service.getProtocol(), nativeProtocol, requestId, history, conversationHistory, callback);
+                streamResponse(call, requestId, useHistory, conversationHistory, callback);
             } else {
-                OpenAICompatClient.LlmResponse<String> response = nativeProtocol
-                        ? NativeChatClient.execute(call, service.getProtocol())
-                        : OpenAICompatClient.executeChatCompletions(call);
+                OpenAICompatClient.LlmResponse<String> response = OpenAICompatClient.executeChatCompletions(call);
                 if (!activeRequests.containsKey(requestId)) return;
                 if (response.isSuccess()) {
                     String content = ReasoningContentFilter.stripReasoningMarkup(response.data());
                     if (content == null || content.trim().isEmpty()) {
                         notifyErrorAndFinish(requestId, callback, 500, "Failed to parse response");
                     } else {
-                        if (history != null) {
+                        if (useHistory) {
                             conversationHistory.add(new Message("assistant", content));
-                            saveHistory(requestId, history, conversationHistory);
+                            AiConfig.saveConversationHistory(conversationHistory);
                         }
                         notifyResponseAndFinish(requestId, callback, content.trim());
                     }
@@ -172,10 +134,9 @@ public class Client {
         }
     }
 
-    private void streamResponse(Call call, int protocol, boolean nativeProtocol, String requestId,
-                                AiConfig.HistorySnapshot history,
+    private void streamResponse(Call call, String requestId, boolean useHistory,
                                 ArrayList<Message> conversationHistory, GenerationCallback callback) {
-        OpenAICompatClient.StreamCallback streamCallback = new OpenAICompatClient.StreamCallback() {
+        OpenAICompatClient.streamChatCompletions(call, STREAM_SYMBOLS_LIMIT, new OpenAICompatClient.StreamCallback() {
             @Override
             public void onChunk(String chunk) {
                 sendStreamChunk(requestId, chunk, callback);
@@ -188,14 +149,13 @@ public class Client {
 
             @Override
             public void onComplete(String fullContent) {
-                if (!activeRequests.containsKey(requestId)) return;
                 if (TextUtils.isEmpty(fullContent)) {
                     finishRequest(requestId);
                     return;
                 }
-                if (history != null) {
+                if (useHistory) {
                     conversationHistory.add(new Message("assistant", fullContent));
-                    saveHistory(requestId, history, conversationHistory);
+                    AiConfig.saveConversationHistory(conversationHistory);
                 }
                 notifyResponseAndFinish(requestId, callback, fullContent);
             }
@@ -205,131 +165,7 @@ public class Client {
                 FileLog.e("AI Stream Error: " + error);
                 notifyErrorAndFinish(requestId, callback, code != 0 ? code : 500, error);
             }
-        };
-        if (nativeProtocol) {
-            NativeChatClient.stream(call, protocol, STREAM_SYMBOLS_LIMIT, streamCallback);
-        } else {
-            OpenAICompatClient.streamChatCompletions(call, STREAM_SYMBOLS_LIMIT, streamCallback);
-        }
-    }
-
-
-    private static boolean isNativeProtocol(Service service) {
-        int protocol = service.getProtocol();
-        return protocol == Service.PROTOCOL_CLAUDE || protocol == Service.PROTOCOL_GEMINI;
-    }
-
-    /**
-     * Native endpoints are addressed as they were entered: the OpenAI compatibility rewrite of
-     * the Google host must not apply here, and the version segment stays part of the base URL.
-     */
-    public static String resolveNativeBaseUrl(Service service) {
-        String url = service.getUrl();
-        if (TextUtils.isEmpty(url)) return null;
-        String trimmed = url.trim();
-        while (trimmed.endsWith("/")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        // The Google preset points at the OpenAI compatible surface; the native surface is its parent.
-        if (service.getProtocol() == Service.PROTOCOL_GEMINI && trimmed.endsWith("/openai")) {
-            trimmed = trimmed.substring(0, trimmed.length() - "/openai".length());
-        }
-        String normalized = LlmUrlNormalizer.normalizeBaseUrl(trimmed);
-        return TextUtils.isEmpty(normalized) ? null : normalized;
-    }
-
-    private String createNativeRequestJson(Service service, Role selectedRole, Message userMessage,
-                                           boolean stream, boolean useHistory,
-                                           ArrayList<Message> conversationHistory) {
-        try {
-            JSONObject json = new JSONObject();
-            String model = service.getModel();
-
-            if (service.getProtocol() == Service.PROTOCOL_CLAUDE) {
-                if (selectedRole != null && !TextUtils.isEmpty(selectedRole.getPrompt())) {
-                    json.put("system", selectedRole.getPrompt());
-                }
-                JSONArray messages = new JSONArray();
-                if (useHistory) {
-                    for (Message msg : conversationHistory) {
-                        messages.put(createNativeMessageObject(msg));
-                    }
-                    conversationHistory.add(userMessage);
-                }
-                messages.put(createNativeMessageObject(userMessage));
-                json.put("messages", messages);
-                json.put("model", model);
-                json.put("max_tokens", 4096);
-                if (stream) {
-                    json.put("stream", true);
-                }
-                if (LlmModelUtil.supportsTemperature(model)) {
-                    json.put("temperature", temperatureOverride != null ? temperatureOverride : AiConfig.temperature / 10.0f);
-                }
-                return json.toString();
-            }
-
-            JSONArray contents = new JSONArray();
-            if (useHistory) {
-                for (Message msg : conversationHistory) {
-                    contents.put(createGeminiContentObject(msg));
-                }
-                conversationHistory.add(userMessage);
-            }
-            contents.put(createGeminiContentObject(userMessage));
-            json.put("contents", contents);
-            if (selectedRole != null && !TextUtils.isEmpty(selectedRole.getPrompt())) {
-                json.put("systemInstruction", new JSONObject()
-                        .put("parts", new JSONArray().put(new JSONObject().put("text", selectedRole.getPrompt()))));
-            }
-            JSONObject generationConfig = new JSONObject();
-            if (LlmModelUtil.supportsTemperature(model)) {
-                generationConfig.put("temperature", temperatureOverride != null ? temperatureOverride : AiConfig.temperature / 10.0f);
-            }
-            generationConfig.put("maxOutputTokens", 4096);
-            json.put("generationConfig", generationConfig);
-            return json.toString();
-        } catch (Exception e) {
-            FileLog.e(e);
-            return null;
-        }
-    }
-
-    private JSONObject createNativeMessageObject(Message message) throws JSONException {
-        JSONObject obj = new JSONObject();
-        obj.put("role", "assistant".equals(message.role()) ? "assistant" : "user");
-        if (message.getImageData() != null && !TextUtils.isEmpty(message.getMimeType())) {
-            JSONArray content = new JSONArray();
-            content.put(new JSONObject()
-                    .put("type", "image")
-                    .put("source", new JSONObject()
-                            .put("type", "base64")
-                            .put("media_type", message.getMimeType())
-                            .put("data", Base64.encodeToString(message.getImageData(), Base64.NO_WRAP))));
-            if (!TextUtils.isEmpty(message.content())) {
-                content.put(new JSONObject().put("type", "text").put("text", message.content()));
-            }
-            obj.put("content", content);
-        } else {
-            obj.put("content", message.content());
-        }
-        return obj;
-    }
-
-    private JSONObject createGeminiContentObject(Message message) throws JSONException {
-        JSONArray parts = new JSONArray();
-        if (!TextUtils.isEmpty(message.content())) {
-            parts.put(new JSONObject().put("text", message.content()));
-        }
-        if (message.getImageData() != null && !TextUtils.isEmpty(message.getMimeType())) {
-            parts.put(new JSONObject()
-                    .put("inlineData", new JSONObject()
-                            .put("mimeType", message.getMimeType())
-                            .put("data", Base64.encodeToString(message.getImageData(), Base64.NO_WRAP))));
-        }
-        return new JSONObject()
-                .put("role", "assistant".equals(message.role()) ? "model" : "user")
-                .put("parts", parts);
+        });
     }
 
 
@@ -343,11 +179,15 @@ public class Client {
         return TextUtils.isEmpty(normalized) ? null : normalized;
     }
 
-    private String createRequestJson(Service service, Role selectedRole, String baseUrl, Message userMessage, boolean stream, boolean useHistory, ArrayList<Message> conversationHistory) {
+    private String createRequestJson(Service service, String baseUrl, Message userMessage, boolean stream, boolean useHistory, ArrayList<Message> conversationHistory) {
         try {
             JSONObject json = new JSONObject();
             JSONArray messages = new JSONArray();
 
+            Role selectedRole = roleOverride;
+            if (selectedRole == null) {
+                selectedRole = serviceOverride == null ? AiController.getInstance().getSelectedRole() : null;
+            }
             if (selectedRole != null && !TextUtils.isEmpty(selectedRole.getPrompt())) {
                 messages.put(new JSONObject().put("role", "system").put("content", selectedRole.getPrompt()));
             }
@@ -518,7 +358,7 @@ public class Client {
     }
 
     public boolean isGenerating() {
-        return !activeRequests.isEmpty();
+        return isGenerating.get();
     }
 
     private void finishRequest(String requestId) {
@@ -527,43 +367,28 @@ public class Client {
         if (executor != null) {
             executor.shutdown();
         }
-    }
-
-    private void saveHistory(String requestId, AiConfig.HistorySnapshot history, ArrayList<Message> messages) {
-        synchronized (activeRequests) {
-            if (activeRequests.containsKey(requestId)
-                    && history.context.equals(getHistoryContext(getSelectedService(), getSelectedRole()))) {
-                AiConfig.HistorySnapshot saved = AiConfig.saveConversationHistory(history, messages);
-                if (saved != null) {
-                    savedTurns.put(requestId, saved);
-                }
-            }
-        }
-    }
-
-    public boolean hasSavedTurn(String requestId) {
-        return requestId != null && savedTurns.containsKey(requestId);
-    }
-
-    public void removeLastSavedTurn(String requestId) {
-        if (requestId != null) {
-            AiConfig.removeLastFromHistory(savedTurns.remove(requestId));
+        if (activeRequests.isEmpty()) {
+            isGenerating.set(false);
         }
     }
 
     public void stopRequest(String requestId) {
         if (TextUtils.isEmpty(requestId)) return;
-        ExecutorService executor;
-        Call call;
-        synchronized (activeRequests) {
-            executor = activeRequests.remove(requestId);
-            call = activeCalls.remove(requestId);
-        }
+        Call call = activeCalls.remove(requestId);
         if (call != null) {
             call.cancel();
         }
+        ExecutorService executor = activeRequests.remove(requestId);
         if (executor != null) {
             executor.shutdownNow();
+            try {
+                executor.awaitTermination(500, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (activeRequests.isEmpty()) {
+            isGenerating.set(false);
         }
     }
 
@@ -589,15 +414,9 @@ public class Client {
 
 
     public static class Builder {
-        private int account = UserConfig.selectedAccount;
         private Service serviceOverride;
         private Role roleOverride;
         private Float temperatureOverride;
-
-        public Builder account(int account) {
-            this.account = account;
-            return this;
-        }
 
         public Builder serviceOverride(Service service) {
             this.serviceOverride = service;

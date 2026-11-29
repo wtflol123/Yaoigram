@@ -175,12 +175,10 @@
     <!-- AI Chat -->
     <string name="AIChat">AI Chat</string>
     <string name="AIChatInfo">Setup Services, Roles, and History</string>
-<string name="AIChatInfo2">Generate text from messages, or draft content before sending.</string>
     <string name="AIChatServices">Services</string>
     <string name="AIChatUseLlmProvider">Use AI Translator Provider</string>
     <string name="AIChatRoles">Roles</string>
     <string name="AIChatMessageHistory">Message History</string>
-    <string name="AIChatSavedConversations">Saved Conversations</string>
     <string name="AIChatSaveHistory">Save History</string>
     <string name="AIChatHistoryInfo">When enabled, the AI will remember previous messages in the conversation.</string>
     <string name="AIChatOther">Other</string>
@@ -205,12 +203,10 @@
     <string name="AIChatReasoning">Reasoning Mode</string>
     <string name="AIChatReasoningInfo">Enable extended thinking for reasoning models (o1, o3, Gemini Thinking, etc.)</string>
     <string name="AIChatTemperature">Temperature</string>
-<string name="AIChatTemperatureInfo">Higher values make replies more varied, lower values keep them focused.</string>
     <string name="AIChatAddRole">Add Role</string>
-    <string name="AIChatRolesInfo">Create roles for your specific needs!</string>
-    <string name="AIChatSuggestedRoles">Suggestions</string>
+    <string name="AIChatRolesInfo">Roles define the AI personality and behavior.</string>
+    <string name="AIChatSuggestedRoles">Suggested</string>
     <string name="AIChatCustomRoles">Custom</string>
-    <string name="AIChatDeleteRoleInfo">Delete “%1$s”? Its prompt will be removed.</string>
     <string name="AIChatNewRole">New Role</string>
     <string name="AIChatEditRole">Edit Role</string>
     <string name="AIChatRoleName">Name</string>
@@ -225,6 +221,60 @@
     <string name="AIChatSelected">Selected</string>
     <string name="ClearConversationHistoryInfo">Are you sure you want to clear the AI conversation history?</string>
     <string name="AIChatHistoryCleared">History cleared</string>
+
+    <!-- AI Auto Reply strings -->
+    <string name="AIChatAutoReply">Auto Reply</string>
+    <string name="AIChatAutoReplyMessage">Auto Reply with AI</string>
+    <string name="AIChatGeneratingReply">Generating AI reply...</string>
+    <string name="AIChatAlreadyGenerating">Already generating an AI reply...</string>
+    <string name="AIChatAutoReplyCustomPrompt">Custom System Prompt</string>
+    <string name="AIChatAutoReplyCustomPromptHint">Enter custom persona instructions...</string>
+    <string name="AIChatAutoReplyTools">Context Discovery Tools</string>
+    <string name="AIChatAutoReplyToolsInfo">Allow LLM to dynamically inspect surrounding messages in group chats</string>
+    <string name="AIChatAutoReplyUserInspection">User Inspection &amp; Search Tools</string>
+    <string name="AIChatAutoReplyUserInspectionInfo">Allow AI to query user profiles, profile photos, and their chat history in groups</string>
+    <string name="AIChatAutoReplyQuoteReply">Reply as Quote</string>
+    <string name="AutoReplyLLM">Auto Reply (LLM)</string>
+    <string name="AutoReplyEnabled">Auto reply enabled for this chat</string>
+    <string name="AutoReplyDisabled">Auto reply disabled for this chat</string>
+    <string name="AutoReplyPrivacyNotice">Enabling Auto Reply will send incoming messages (including photos and stickers) in this chat to your configured AI provider to generate replies on your behalf. Are you sure you want to enable this?</string>
+    <string name="AiAutoReplyGenerating">AI is generating a reply…</string>
+    <string name="AiAutoReplyGeneratingFor">%1$s: AI is generating a reply…</string>
+    <string name="AiAutoReplyWaitingSlowmode">Slow Mode active: sending reply shortly…</string>
+    <string name="AiAutoReplyWaitingSlowmodeFor">%1$s: Slow Mode active, sending reply shortly…</string>
+    <string name="AiAutoReplyError">AI Auto Reply error: %1$s</string>
+    <string name="AiAutoReplyFailed">AI Auto Reply failed</string>
+    <string name="AiAutoReplyCancelled">AI generation cancelled</string>
+    <string name="AiAutoReplyGenerated">AI reply generated</string>
+    <string name="AIChatAutoReplyChats">Auto Reply Chats</string>
+    <string name="AIChatAutoReplyNoChats">No chats with Auto Reply enabled</string>
+    <string name="AIChatAutoReplyActive">Auto reply active</string>
+    <string name="AIChatAutoReplyDisableAll">Disable All</string>
+    <string name="AIChatAutoReplyDisableAllConfirm">Are you sure you want to disable Auto Reply for all chats?</string>
+    <string name="AIChatAutoReplyChatPrompt">Chat Custom Prompt</string>
+    <string name="AIChatAutoReplyChatPromptHint">Enter custom persona instructions for this chat. Leave empty to use global prompt.</string>
+    <string name="AIChatAutoReplyChatPromptSaved">Chat prompt saved</string>
+    <string name="AIChatAutoReplyChatPromptReset">Reset to global prompt</string>
+    <string name="AIChatAutoReplyResetToGlobal">Reset to Global</string>
+    <string name="AIChatAutoReplyCustomPromptSet">Custom prompt active</string>
+    <string name="AIChatAutoReplyUsingGlobal">Using global prompt</string>
+    <!-- AIChatLangSearchApiKey is referenced by R.string in code; aiChat_langSearchApiKey is looked up dynamically by ConfigCellTextInput via bindConfig.getKey() -->
+    <string name="AIChatLangSearchApiKey">Web Search API Key (LangSearch)</string>
+    <string name="aiChat_langSearchApiKey">Web Search API Key (LangSearch)</string>
+    <string name="AIChatLangSearchApiKeyHint">Enter API key from langsearch.com for web search</string>
+    <string name="AIChatAutoReplyStickers">Auto Reply Stickers</string>
+    <string name="AIChatAutoReplyStickersInfo">Define stickers and GIFs for AI Auto-Reply</string>
+    <string name="AiDefineSticker">Define for AI Auto-Reply</string>
+    <string name="AiEditSticker">Edit AI Definition</string>
+    <string name="AiDefineStickerTitle">AI Sticker Definition</string>
+    <string name="AiDefineGifTitle">AI GIF Definition (saved to Saved GIFs)</string>
+    <string name="AiDefineStickerHint">Describe what this sticker shows, its mood, or when the AI should send it.\nExample: Cat crying under umbrella. Send when someone shares bad news or cancels plans.</string>
+    <string name="AiDefineStickerSaved">Sticker defined for AI Auto-Reply</string>
+    <string name="AiDefineGifSaved">GIF defined and saved for AI Auto-Reply</string>
+    <string name="AiDefineStickerDeleted">Sticker definition removed</string>
+    <string name="AiStickersEmpty">No AI stickers defined yet\nLong-press any sticker or GIF in a chat to define it for AI Auto-Reply.</string>
+    <string name="AiStickersClearAll">Clear All Definitions</string>
+    <string name="AiStickersClearAllConfirm">Are you sure you want to delete all defined AI stickers?</string>
 
     <!-- AI Error messages -->
     <string name="AIError">Server Error</string>
@@ -314,10 +364,18 @@
     <string name="AIFeaturesSummaries">Summaries</string>
     <string name="AIReplaceTelegramEditorInfo">Translate, restyle and proofread drafts with your AI service</string>
     <string name="AIReplaceTelegramSummariesInfo">Summarize long messages and posts with your AI service</string>
-<string name="AIReplaceTelegramInfo">Selected features use your AI service instead of Telegram servers, with no Premium limits.</string>
-<string name="AIGeneration">AI Generation</string>
     <string name="AIChatHistoryEmpty">No saved messages yet</string>
-    <string name="AIChatProtocolOpenAi">OpenAI compatible</string>
-    <string name="AIChatProtocolAnthropic">Anthropic Claude</string>
-    <string name="AIChatProtocolGemini">Google Gemini</string>
+    <string name="AskAiChat">Ask AI</string>
+    <string name="AskAiHistory">AI Chat History</string>
+    <string name="AskAiNewChat">New AI Chat</string>
+    <string name="AskAiExpand">Expand</string>
+    <string name="AskAiMinimize">Minimize</string>
+    <string name="AskAiThinking">Thinking</string>
+    <string name="AskAiInputHint">Ask anything about this chat...</string>
+    <string name="AskAiAnchorHint">Ask about this message...</string>
+    <string name="AskAiUseAsDraft">Use as draft</string>
+    <string name="AskAiChipSummarize">Summarize recent messages</string>
+    <string name="AskAiChipDecisions">Key takeaways &amp; decisions</string>
+    <string name="AskAiChipWhoSaid">Who said what?</string>
+    <string name="AskAiChipLinks">Recent links &amp; files</string>
 </resources>

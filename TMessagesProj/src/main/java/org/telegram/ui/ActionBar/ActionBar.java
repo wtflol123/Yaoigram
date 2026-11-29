@@ -213,7 +213,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean glassModeIsForum;
 
     private ChatAvatarContainer chatAvatarContainer;
-    private boolean chatTitlePillLeftAligned;
     public boolean doNotDrawCenterGlass;
 
     public void setGlassOnlyBack() {
@@ -222,14 +221,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     public void setChatAvatarContainer(ChatAvatarContainer chatAvatarContainer) {
         this.chatAvatarContainer = chatAvatarContainer;
-    }
-
-    public void setChatTitlePillLeftAligned(boolean leftAligned) {
-        if (chatTitlePillLeftAligned != leftAligned) {
-            chatTitlePillLeftAligned = leftAligned;
-            requestLayout();
-            invalidate();
-        }
     }
 
     public void setupGlass(BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundColorProvider colorProvider) {
@@ -365,19 +356,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     @Override
     public View getMenuView() {
         return menu;
-    }
-
-    @Override
-    public View getMenuPillContent(ActionBarMenuItem item) {
-        if (hasCenteredAvatarPill() && chatAvatarContainer.isAvatarOptionsMenuItem(item)) {
-            return chatAvatarContainer.getAvatarImageView();
-        }
-        return menu;
-    }
-
-    private boolean hasCenteredAvatarPill() {
-        return chatAvatarContainer != null && chatAvatarContainer.useSeparateAvatarPill()
-                && chatAvatarContainer.hasVisibleAvatar() && !isActionModeShowed() && searchFactor <= 0f;
     }
 
     @Override
@@ -716,29 +694,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     private boolean isCenterTitle;
-
-    private boolean forceLeftTitle;
-
-    /**
-     * Keeps the title on the left even when the centered title setting is on. Bottom sheets opt out
-     * of the setting, their header is a sheet title rather than a chat title.
-     */
-    public void setForceLeftTitle(boolean value) {
-        if (forceLeftTitle == value) {
-            return;
-        }
-        forceLeftTitle = value;
-        for (SimpleTextView title : titleTextView) {
-            if (title != null) {
-                title.setGravity(isCentered() || isCenterTitle || centerTitleAndGlass ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            }
-        }
-        if (subtitleTextView != null) {
-            subtitleTextView.setGravity(isCentered() ? Gravity.CENTER : Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        }
-        requestLayout();
-        invalidate();
-    }
 
     public void centerTitle() {
         isCenterTitle = true;
@@ -1638,22 +1593,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
 
-    private boolean centerTitleInAvailableSpace;
-    private int titleSpaceLeft;
-    private int titleSpaceWidth = -1;
-
-    public void setCenterTitleInAvailableSpace(boolean value) {
-        centerTitleInAvailableSpace = value;
-        requestLayout();
-    }
-
-    private int getCenteredTitleLeft(View title) {
-        if (titleSpaceWidth >= 0) {
-            return titleSpaceLeft + (titleSpaceWidth - title.getMeasuredWidth()) / 2;
-        }
-        return (getMeasuredWidth() - title.getMeasuredWidth()) / 2;
-    }
-
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
@@ -1708,24 +1647,13 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
         }
 
-        titleSpaceWidth = -1;
         for (int i = 0; i < 2; i++) {
             if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE || subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
                 int titleMenuWidth = menu != null ? menu.getMeasuredWidth() - (isSearchFieldVisible ? 0 : menu.getClosingSearchFieldWidth()) : 0;
                 int availableWidth;
                 if (centerTitleAndGlass || isCentered()) {
-                    int rightInset = titleMenuWidth + dp(16) + titleRightMargin;
-                    int sideInset = Math.max(textLeft, rightInset);
+                    int sideInset = Math.max(textLeft, titleMenuWidth + dp(16) + titleRightMargin);
                     availableWidth = width - sideInset * 2;
-                    if (centerTitleInAvailableSpace && !centerTitleAndGlass && !isSearchFieldVisible && availableWidth < dp(24)) {
-                        int leftInset = (glassMode ? dp(backButtonImageView != null && backButtonImageView.getVisibility() != GONE ? 76 : 24) : textLeft)
-                            + additionalTextLeft;
-                        int gapWidth = width - leftInset - rightInset;
-                        if (gapWidth > Math.max(availableWidth, 0)) {
-                            titleSpaceLeft = leftInset;
-                            titleSpaceWidth = availableWidth = gapWidth;
-                        }
-                    }
                 } else {
                     availableWidth = width - titleMenuWidth - dp(16) - textLeft - titleRightMargin;
                 }
@@ -1791,16 +1719,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             if (child.getVisibility() == GONE || child == titleTextView[0] || child == titleTextView[1] || child == additionalSubTitleOverlayContainer || child == subtitleTextView || child == menu || child == backButtonImageView || child == additionalSubtitleTextView || child == avatarSearchImageView) {
                 continue;
             }
-            int widthUsed = 0;
-            if (child == chatAvatarContainer && chatTitlePillLeftAligned) {
-                if (menu != null && menu.getVisibility() != GONE && !menu.searchFieldVisible()) {
-                    widthUsed = Math.max(0, menu.getMeasuredWidth() - ((MarginLayoutParams) child.getLayoutParams()).rightMargin);
-                }
-                if (backButtonImageView != null && backButtonImageView.getVisibility() == VISIBLE) {
-                    widthUsed += dp(6) + dp(46);
-                }
-            }
-            measureChildWithMargins(child, widthMeasureSpec, widthUsed, MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY), 0);
+            measureChildWithMargins(child, widthMeasureSpec, 0, MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY), 0);
         }
     }
 
@@ -1844,7 +1763,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                         textTop = (getCurrentActionBarHeight() - titleTextView[i].getTextHeight()) / 2;
                     }
                 }
-                int titleLeft = centerTitleAndGlass || isCentered() ? getCenteredTitleLeft(titleTextView[i]) : textLeft;
+                int titleLeft = centerTitleAndGlass || isCentered() ? (getMeasuredWidth() - titleTextView[i].getMeasuredWidth()) / 2 : textLeft;
                 titleTextView[i].layout(titleLeft, additionalTop + textTop - titleTextView[i].getPaddingTop(), titleLeft + titleTextView[i].getMeasuredWidth(), additionalTop + textTop + titleTextView[i].getTextHeight() - titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom());
             }
         }
@@ -1854,17 +1773,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
         if (subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
             int textTop = getCurrentActionBarHeight() / 2 + (getCurrentActionBarHeight() / 2 - subtitleTextView.getTextHeight()) / 2 - dp(2);
-            int titleLeft = centerTitleAndGlass || isCentered() ? getCenteredTitleLeft(subtitleTextView) : textLeft;
+            int titleLeft = centerTitleAndGlass || isCentered() ? (getMeasuredWidth() - subtitleTextView.getMeasuredWidth()) / 2 : textLeft;
             subtitleTextView.layout(titleLeft, additionalTop + textTop, titleLeft + subtitleTextView.getMeasuredWidth(), additionalTop + textTop + subtitleTextView.getTextHeight());
         }
 
         if (additionalSubtitleTextView != null && additionalSubtitleTextView.getVisibility() != GONE) {
             int textTop = getCurrentActionBarHeight() / 2 + (getCurrentActionBarHeight() / 2 - additionalSubtitleTextView.getTextHeight()) / 2 - dp(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 1 : 1);
 
-            if (titleSpaceWidth >= 0) {
-                int titleLeft = getCenteredTitleLeft(additionalSubtitleTextView);
-                additionalSubtitleTextView.layout(titleLeft, additionalTop + textTop, titleLeft + additionalSubtitleTextView.getMeasuredWidth(), additionalTop + textTop + additionalSubtitleTextView.getTextHeight());
-            } else if (isCentered()) {
+            if (isCentered()) {
                 additionalSubtitleTextView.layout(getMeasuredWidth() / 2 - additionalSubtitleTextView.getMeasuredWidth() / 2, additionalTop + textTop, getMeasuredWidth() / 2 + additionalSubtitleTextView.getMeasuredWidth() / 2, additionalTop + textTop + additionalSubtitleTextView.getTextHeight());
             } else {
                 additionalSubtitleTextView.layout(textLeft, additionalTop + textTop, textLeft + additionalSubtitleTextView.getMeasuredWidth(), additionalTop + textTop + additionalSubtitleTextView.getTextHeight());
@@ -2037,15 +1953,13 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 ellipsizeSpanAnimator.addView(titleTextView[1]);
             }
             overlayTitleAnimationInProgress = true;
-            // the new title keeps the alpha the title had, e.g. hidden under the topics opened in the side panel
-            final float titleAlpha = adaptiveBackgroundHideTitle ? 1.0f - onTopAnimated : titleTextView[0].getAlpha();
             SimpleTextView tmp = titleTextView[1];
             titleTextView[1] = titleTextView[0];
             titleTextView[0] = tmp;
             titleTextView[0].setAlpha(0);
             titleTextView[0].setTranslationY(-dp(20));
             titleTextView[0].animate()
-                    .alpha(titleAlpha)
+                    .alpha(adaptiveBackgroundHideTitle ? 1.0f - onTopAnimated : 1f)
                     .translationY(0)
                     .setDuration(220).start();
             ViewPropertyAnimator animator = titleTextView[1].animate()
@@ -2518,11 +2432,18 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             //visualWidth = Math.max(visualWidth, dp(168));
         }
 
-        final int width = chatTitlePillLeftAligned ? visualWidth
-                : Math.min(getMeasuredWidth() - dp(6 + 46 + 6 + 6 + 46 + 6), visualWidth);
+        if (getMeasuredWidth() <= 0) {
+            return;
+        }
+
+        final int width = Math.min(getMeasuredWidth() - dp(6 + 46 + 6 + 6 + 46 + 6), visualWidth);
         if (animated) {
             if (animatorAvatarContainerWidth.getToFactor() != width) {
-                animatorAvatarContainerWidth.animateTo(width);
+                if (width > animatorAvatarContainerWidth.getFactor()) {
+                    animatorAvatarContainerWidth.forceFactor(width);
+                } else {
+                    animatorAvatarContainerWidth.animateTo(width);
+                }
             }
         } else {
             animatorAvatarContainerWidth.forceFactor(width);
@@ -2644,7 +2565,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final int t = getHeight() - extraHeight - (getCurrentActionBarHeight() + s) / 2 - p;
         final int b = t + s + p * 2;
 
-        final boolean centeredAvatarPill = hasCenteredAvatarPill();
+        final boolean centeredAvatarPill = chatAvatarContainer != null && chatAvatarContainer.useSeparateAvatarPill()
+                && chatAvatarContainer.hasVisibleAvatar() && !isActionModeShowed() && searchFactor <= 0f;
 
         if (glassDrawable != null && !glassOnlyBack && drawGlassTitle) {
             if (centerTitleAndGlass && titleTextView[0] != null && titleTextView[0].getVisibility() == View.VISIBLE) {
@@ -2663,10 +2585,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 final int widthDefault = rightDefault - leftDefault;
                 final int left, right;
                 if (chatAvatarContainer != null && !chatAvatarContainer.useSeparateAvatarPill()) {
-                    // the pill spans the header from the back button to the menu: a short name keeps
-                    // the full width instead of shrinking the pill into a chip around its text
-                    final int width = chatTitlePillLeftAligned ? Math.max(0, widthDefault - p * 2) : widthDefault;
-                    left = leftDefault;
+                    final int width = lerp(Math.min(widthDefault, (int) animatorAvatarContainerWidth.getFactor() + p * 2), widthDefault, Math.max(searchFactor, actionModeFactor));
+                    left = (rightDefault + leftDefault - width) / 2;
                     right = left + width;
 
                     final float translationX = left
@@ -2983,7 +2903,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     private boolean isCentered() {
-        return !forceLeftTitle && NaConfig.INSTANCE.getCenterActionBarTitle().Bool();
+        return NaConfig.INSTANCE.getCenterActionBarTitle().Bool();
     }
 
     // --- Spring Animation ---

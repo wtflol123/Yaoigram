@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="XChannel">Nagram X 채널</string>
-    <string name="NagramXForkChannel">Nagram XF 채널</string>
+    <string name="NagramXForkChannel">Yaoigram 채널</string>
     <string name="JoinOfficialChannelTitle">공식 채널 참여</string>
-    <string name="JoinOfficialChannelMessage">Nagram X에 오신 것을 환영합니다! 최신 업데이트와 소식을 받아보려면 공식 채널 @NagramXF에 참여하시겠습니까?</string>
+    <string name="JoinOfficialChannelMessage">Nagram X에 오신 것을 환영합니다! 최신 업데이트와 소식을 받아보려면 공식 채널 @Yaoigram에 참여하시겠습니까?</string>
     <string name="EnableSaveDeletedMessages">삭제된 메시지 저장</string>
     <string name="OnceVideoMessageNote">이 동영상 메시지는 조회 후 유지됩니다.</string>
     <string name="OncePhotoMessageNote">이 사진 메시지는 조회 후 유지됩니다.</string>
@@ -155,7 +155,7 @@
     <string name="Other">기타</string>
     <string name="RestartApp">앱 다시 시작</string>
     <string name="ResetSettings">설정 초기화</string>
-    <string name="ResetSettingsAlert">모든 N-Settings를 초기화하시겠습니까?</string>
+    <string name="ResetSettingsAlert">모든 Yaoi Settings를 초기화하시겠습니까?</string>
     <string name="DontAutoPlayNextVoice">다음 음성 메시지 자동 재생 안 함</string>
     <string name="SaveToChatSubfolder">채팅 이름별로 첨부 파일 저장</string>
     <string name="MessageColoredBackground">다채로운 메시지 배경</string>
@@ -482,9 +482,7 @@
     <string name="Plugins">플러그인</string>
     <string name="PluginsEngine">플러그인 엔진</string>
     <string name="EnablePluginsEngine">플러그인 엔진 활성화</string>
-    <string name="PluginsEmptyTitle">아직 플러그인이 없습니다</string>
-    <string name="PluginsEmptyChannelHint">NagramXF 플러그인 채널에서 신뢰할 수 있는 플러그인을 찾아보세요.</string>
-    <string name="PluginsOpenChannel">플러그인 채널 열기</string>
+    <string name="PluginsInfo">여기에서 .plugin 파일을 설치하고 관리할 수 있습니다.</string>
     <string name="PluginsNotFound">설치된 플러그인이 없습니다.</string>
     <string name="PluginDelete">플러그인을 삭제하시겠습니까?</string>
     <string name="PluginDeleteInfo">플러그인 &lt;b&gt;%1$s&lt;/b&gt;을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.</string>
