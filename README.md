@@ -6,7 +6,7 @@ Includes most features from exteraGram and AyuGram.
 
 ## Download
 
-* [Telegram Channel](https://t.me/Yaoigram)
+* [Telegram Channel](https://t.me/Yaoigram_dev)
 * [CI Channel](https://t.me/Yaoigram_CI)
 * [GitHub Releases](https://github.com/wtflol123/Yaoigram/releases)
 
