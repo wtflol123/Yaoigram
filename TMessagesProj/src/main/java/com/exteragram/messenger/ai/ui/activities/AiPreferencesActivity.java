@@ -163,29 +163,29 @@ public class AiPreferencesActivity extends BasePreferencesActivity {
                 return;
             }
             case REPLACE_TELEGRAM_EDITOR:
-                toggle(NaConfig.INSTANCE.getReplaceTelegramAiEditor(), item);
+                toggle(NaConfig.INSTANCE.getReplaceTelegramAiEditor());
                 return;
             case REPLACE_TELEGRAM_SUMMARIES:
-                toggle(NaConfig.INSTANCE.getReplaceTelegramAiSummaries(), item);
+                toggle(NaConfig.INSTANCE.getReplaceTelegramAiSummaries());
                 return;
             case RESPONSE_STREAMING:
-                toggle(AiConfig.responseStreamingConfig, item);
+                toggle(AiConfig.responseStreamingConfig);
                 return;
             case SHOW_RESPONSE_ONLY:
-                toggle(AiConfig.showResponseOnlyConfig, item);
+                toggle(AiConfig.showResponseOnlyConfig);
                 return;
             case INSERT_AS_QUOTE:
-                toggle(AiConfig.insertAsQuoteConfig, item);
+                toggle(AiConfig.insertAsQuoteConfig);
                 return;
             default:
                 break;
         }
     }
 
-    private void toggle(ConfigItem config, UItem item) {
-        boolean enabled = config.toggleConfigBool();
+    private void toggle(ConfigItem config) {
+        config.toggleConfigBool();
         AiConfig.syncFields();
-        item.setChecked(enabled);
+        // Keep the previous row state intact so the adapter diff can detect the change.
         refreshRows();
     }
 
