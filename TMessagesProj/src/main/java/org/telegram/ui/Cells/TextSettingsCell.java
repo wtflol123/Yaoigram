@@ -41,6 +41,9 @@ import java.util.ArrayList;
 
 public class TextSettingsCell extends FrameLayout {
 
+    static final int ICON_START_DP = 16;
+    static final int LABEL_WITH_ICON_START_DP = 58;
+
     private Theme.ResourcesProvider resourcesProvider;
     private TextView textView;
     private AnimatedTextView valueTextView;
@@ -101,7 +104,7 @@ public class TextSettingsCell extends FrameLayout {
         imageView.setScaleType(ImageView.ScaleType.CENTER);
         ThemeBind.colorFilter(imageView, Theme.key_windowBackgroundWhiteGrayIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         imageView.setVisibility(GONE);
-        addView(imageView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, 16, 0, 16, 0));
+        addView(imageView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, ICON_START_DP, 0, ICON_START_DP, 0));
 
         valueImageView = new ImageView(context);
         valueImageView.setScaleType(ImageView.ScaleType.CENTER);
@@ -263,9 +266,9 @@ public class TextSettingsCell extends FrameLayout {
             imageView.setBackground(null);
             imageView.setVisibility(VISIBLE);
             if (LocaleController.isRTL) {
-                params.rightMargin = AndroidUtilities.dp(58);
+                params.rightMargin = AndroidUtilities.dp(LABEL_WITH_ICON_START_DP);
             } else {
-                params.leftMargin = AndroidUtilities.dp(58);
+                params.leftMargin = AndroidUtilities.dp(LABEL_WITH_ICON_START_DP);
             }
         }
     }
@@ -286,9 +289,9 @@ public class TextSettingsCell extends FrameLayout {
             imageView.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.MULTIPLY));
             imageView.setVisibility(VISIBLE);
             if (LocaleController.isRTL) {
-                params.rightMargin = AndroidUtilities.dp(58);
+                params.rightMargin = AndroidUtilities.dp(LABEL_WITH_ICON_START_DP);
             } else {
-                params.leftMargin = AndroidUtilities.dp(58);
+                params.leftMargin = AndroidUtilities.dp(LABEL_WITH_ICON_START_DP);
             }
         }
     }
@@ -377,7 +380,7 @@ public class TextSettingsCell extends FrameLayout {
         super.dispatchDraw(canvas);
 
         if (needDivider) {
-            int offset = AndroidUtilities.dp(imageView.getVisibility() == View.VISIBLE ? 58 : 20);
+            int offset = AndroidUtilities.dp(imageView.getVisibility() == View.VISIBLE ? LABEL_WITH_ICON_START_DP : 20);
             canvas.drawLine(LocaleController.isRTL ? 0 : offset, getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? offset : 0), getMeasuredHeight() - 1, Theme.dividerPaint);
         }
     }
