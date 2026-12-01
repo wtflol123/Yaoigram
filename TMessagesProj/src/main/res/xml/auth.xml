@@ -2,7 +2,7 @@
 
 <account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
     android:accountType="fork.wtflol123.yaoigram"
-    android:icon="@mipmap/ic_launcher_dr_round"
-    android:smallIcon="@mipmap/ic_launcher_dr_round"
+    android:icon="@mipmap/ic_launcher_yaoigram_round"
+    android:smallIcon="@mipmap/ic_launcher_yaoigram_round"
     android:label="@string/AppName"
     android:accountPreferences="@xml/auth_menu"/>
