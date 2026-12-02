@@ -66,6 +66,7 @@ public class LyricsController {
     private static volatile LyricsController instance;
 
     private final Object lock = new Object();
+    private final DispatchQueue2 lyricsQueue = new DispatchQueue2("lyricsQueue");
     private final LruCache<String, LyricsEntry> cache = new LruCache<>(64);
     private final Set<String> inFlight = new HashSet<>();
 
@@ -139,7 +140,7 @@ public class LyricsController {
             }
         }
 
-        Utilities.globalQueue.postRunnable(() -> {
+        lyricsQueue.postRunnable(() -> {
             LyricsEntry result = null;
             try {
                 result = fetchFromLrclib(artist.trim(), title.trim(), durationSec);
