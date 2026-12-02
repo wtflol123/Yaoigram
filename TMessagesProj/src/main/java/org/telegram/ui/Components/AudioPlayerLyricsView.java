@@ -41,6 +41,7 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
 
     private String currentLyricsKey;
     private int activeLyricIdx = -1;
+    private int topPadding;
 
     public AudioPlayerLyricsView(Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -54,9 +55,10 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 int h = MeasureSpec.getSize(heightSpec);
-                int pad = Math.max(0, (h - AndroidUtilities.dp(40)) / 2);
-                if (getPaddingTop() != pad || getPaddingBottom() != pad) {
-                    setPadding(0, pad, 0, pad);
+                int centerPad = Math.max(0, (h - AndroidUtilities.dp(40)) / 2);
+                int padTop = Math.max(topPadding, centerPad);
+                if (getPaddingTop() != padTop || getPaddingBottom() != centerPad) {
+                    setPadding(0, padTop, 0, centerPad);
                 }
                 super.onMeasure(widthSpec, heightSpec);
             }
@@ -108,6 +110,18 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
     public void detach() {
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidSeek);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.lyricsDidLoad);
+    }
+
+    public void setTopPadding(int topPadding) {
+        if (this.topPadding != topPadding) {
+            this.topPadding = topPadding;
+            listView.requestLayout();
+            ViewGroup.LayoutParams lp = emptyView.getLayoutParams();
+            if (lp instanceof FrameLayout.LayoutParams) {
+                ((FrameLayout.LayoutParams) lp).topMargin = topPadding / 2;
+                emptyView.setLayoutParams(lp);
+            }
+        }
     }
 
     public void onTrackChanged(MessageObject messageObject, boolean sameMessageObject) {

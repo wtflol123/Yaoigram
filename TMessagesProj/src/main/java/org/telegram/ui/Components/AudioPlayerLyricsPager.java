@@ -7,16 +7,21 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 
 public class AudioPlayerLyricsPager extends FrameLayout {
@@ -28,14 +33,20 @@ public class AudioPlayerLyricsPager extends FrameLayout {
         void onBackdropTap();
     }
 
+    private static final int TAB_TOP_MARGIN_DP = 8;
+    private static final int TAB_HEIGHT_DP = 34;
+    private static final int TAB_TOP_INSET_DP = 50;
+
     private final View page0;
     private final AudioPlayerLyricsView page1;
-    private final IndicatorView indicatorView;
+    private final SegmentedControlView segmentedControl;
     private final Theme.ResourcesProvider resourcesProvider;
     private final Delegate delegate;
     private final int touchSlop;
 
+    private int sheetBackground;
     private boolean swipeEnabled;
+    private boolean compactSingleTrack;
     private int currentPage;
     private float pageOffset;
     private boolean dragging;
@@ -55,12 +66,13 @@ public class AudioPlayerLyricsPager extends FrameLayout {
         this.resourcesProvider = resourcesProvider;
         this.delegate = delegate;
         this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        this.sheetBackground = Theme.getColor(Theme.key_dialogBackground, resourcesProvider);
 
         addView(page0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         addView(page1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
-        indicatorView = new IndicatorView(context);
-        addView(indicatorView, LayoutHelper.createFrame(56, 18, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, 0, 0, 4));
+        segmentedControl = new SegmentedControlView(context);
+        addView(segmentedControl, LayoutHelper.createFrame(200, TAB_HEIGHT_DP, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, TAB_TOP_MARGIN_DP, 0, 0));
     }
 
     public boolean isSwipeEnabled() {
@@ -75,9 +87,24 @@ public class AudioPlayerLyricsPager extends FrameLayout {
         return pageOffset;
     }
 
+    public int getTopOverlayInset() {
+        return swipeEnabled ? AndroidUtilities.dp(TAB_TOP_INSET_DP) : 0;
+    }
+
+    public void setLeftLabel(String label) {
+        segmentedControl.setLeftLabel(label);
+    }
+
+    public void setCompactSingleTrack(boolean compact) {
+        if (compactSingleTrack != compact) {
+            compactSingleTrack = compact;
+            updateSegmentedControlVisibility();
+        }
+    }
+
     public void setSwipeEnabled(boolean enabled) {
         swipeEnabled = enabled;
-        indicatorView.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        page1.setTopPadding(getTopOverlayInset());
         if (!enabled) {
             cancelAnimator();
             dragging = false;
@@ -89,8 +116,9 @@ public class AudioPlayerLyricsPager extends FrameLayout {
             pageOffset = 0f;
             page1.setVisibility(View.GONE);
             applyTranslations();
-            indicatorView.invalidate();
+            segmentedControl.updateProgress();
         }
+        updateSegmentedControlVisibility();
     }
 
     public void setPageImmediate(int page) {
@@ -102,7 +130,8 @@ public class AudioPlayerLyricsPager extends FrameLayout {
         currentPage = page == 1 ? 1 : 0;
         pageOffset = currentPage;
         applyTranslations();
-        indicatorView.invalidate();
+        segmentedControl.updateProgress();
+        updateSegmentedControlVisibility();
     }
 
     public void animateToPage(int targetPage) {
@@ -153,8 +182,9 @@ public class AudioPlayerLyricsPager extends FrameLayout {
     }
 
     public void updateColors(int sheetBackground) {
+        this.sheetBackground = sheetBackground;
         page1.updateColors(sheetBackground);
-        indicatorView.invalidate();
+        segmentedControl.updateProgress();
     }
 
     @Override
@@ -172,7 +202,7 @@ public class AudioPlayerLyricsPager extends FrameLayout {
         if (action == MotionEvent.ACTION_DOWN) {
             maybeDragging = false;
             dragging = false;
-            if (isTouchOnIndicator(ev)) {
+            if (isTouchOnSegmentedControl(ev)) {
                 return false;
             }
             downX = ev.getX();
@@ -319,21 +349,42 @@ public class AudioPlayerLyricsPager extends FrameLayout {
     private void applyTranslations() {
         int w = getWidth();
         if (w <= 0) {
+            updateSegmentedControlVisibility();
             return;
         }
         page0.setTranslationX(-pageOffset * w);
         page1.setTranslationX((1f - pageOffset) * w);
-        indicatorView.invalidate();
+        segmentedControl.updateProgress();
+        updateSegmentedControlVisibility();
     }
 
-    private boolean isTouchOnIndicator(MotionEvent ev) {
-        if (indicatorView.getVisibility() != View.VISIBLE) {
+    private void updateSegmentedControlVisibility() {
+        if (!swipeEnabled) {
+            segmentedControl.setVisibility(View.GONE);
+            return;
+        }
+        if (compactSingleTrack) {
+            if (pageOffset <= 0f) {
+                segmentedControl.setVisibility(View.GONE);
+                segmentedControl.setAlpha(0f);
+            } else {
+                segmentedControl.setVisibility(View.VISIBLE);
+                segmentedControl.setAlpha(pageOffset);
+            }
+        } else {
+            segmentedControl.setVisibility(View.VISIBLE);
+            segmentedControl.setAlpha(1f);
+        }
+    }
+
+    private boolean isTouchOnSegmentedControl(MotionEvent ev) {
+        if (segmentedControl.getVisibility() != View.VISIBLE) {
             return false;
         }
         float x = ev.getX();
         float y = ev.getY();
-        return x >= indicatorView.getLeft() && x <= indicatorView.getRight()
-                && y >= indicatorView.getTop() && y <= indicatorView.getBottom();
+        return x >= segmentedControl.getLeft() && x <= segmentedControl.getRight()
+                && y >= segmentedControl.getTop() && y <= segmentedControl.getBottom();
     }
 
     private void cancelAnimator() {
@@ -359,14 +410,82 @@ public class AudioPlayerLyricsPager extends FrameLayout {
         }
     }
 
-    private class IndicatorView extends View {
+    private class SegmentedControlView extends FrameLayout {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private final TextView leftLabel;
+        private final TextView rightLabel;
         private float tapDownX;
         private float tapDownY;
 
-        IndicatorView(Context context) {
+        SegmentedControlView(Context context) {
             super(context);
+            setWillNotDraw(false);
+            leftLabel = createTabLabel(context, LocaleController.getString(R.string.PlayerPlaylist));
+            rightLabel = createTabLabel(context, LocaleController.getString(R.string.PlayerLyrics));
+            addView(leftLabel);
+            addView(rightLabel);
+            updateProgress();
+        }
+
+        private TextView createTabLabel(Context context, String text) {
+            TextView tv = new TextView(context);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            tv.setTypeface(AndroidUtilities.bold());
+            tv.setPadding(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8), 0);
+            tv.setText(text);
+            return tv;
+        }
+
+        void setLeftLabel(String label) {
+            if (!TextUtils.equals(leftLabel.getText(), label)) {
+                leftLabel.setText(label);
+                requestLayout();
+                invalidate();
+            }
+        }
+
+        void updateProgress() {
+            int activeColor = Theme.getColor(Theme.key_player_actionBarTitle, resourcesProvider);
+            int inactiveColor = Theme.getColor(Theme.key_player_time, resourcesProvider);
+            float t0 = 1f - pageOffset;
+            float t1 = pageOffset;
+            leftLabel.setTextColor(ColorUtils.blendARGB(inactiveColor, activeColor, t0));
+            rightLabel.setTextColor(ColorUtils.blendARGB(inactiveColor, activeColor, t1));
+            float s0 = AndroidUtilities.lerp(1.0f, 1.08f, t0);
+            float s1 = AndroidUtilities.lerp(1.0f, 1.08f, t1);
+            leftLabel.setScaleX(s0);
+            leftLabel.setScaleY(s0);
+            rightLabel.setScaleX(s1);
+            rightLabel.setScaleY(s1);
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            int h = MeasureSpec.getSize(heightMeasureSpec);
+            int halfSpec = MeasureSpec.makeMeasureSpec(w / 2, MeasureSpec.EXACTLY);
+            int hSpec = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY);
+            leftLabel.measure(halfSpec, hSpec);
+            rightLabel.measure(halfSpec, hSpec);
+            setMeasuredDimension(w, h);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            int w = right - left;
+            int h = bottom - top;
+            int half = w / 2;
+            leftLabel.layout(0, 0, half, h);
+            rightLabel.layout(half, 0, w, h);
+            leftLabel.setPivotX(half / 2f);
+            leftLabel.setPivotY(h / 2f);
+            rightLabel.setPivotX((w - half) / 2f);
+            rightLabel.setPivotY(h / 2f);
         }
 
         @Override
@@ -392,27 +511,28 @@ public class AudioPlayerLyricsPager extends FrameLayout {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float t0 = 1f - pageOffset;
-            float t1 = pageOffset;
-            float w0 = AndroidUtilities.lerp(AndroidUtilities.dp(12), AndroidUtilities.dp(18), t0);
-            float w1 = AndroidUtilities.lerp(AndroidUtilities.dp(12), AndroidUtilities.dp(18), t1);
-            float gap = AndroidUtilities.dp(6);
-            float h = AndroidUtilities.dp(3);
-            float r = AndroidUtilities.dp(1.5f);
-            float totalW = w0 + gap + w1;
-            float x = (getWidth() - totalW) / 2f;
-            float y = (getHeight() - h) / 2f;
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            float outerRadius = h / 2f;
+            int titleColor = Theme.getColor(Theme.key_player_actionBarTitle, resourcesProvider);
 
-            int activeColor = Theme.getColor(Theme.key_player_actionBarTitle, resourcesProvider);
-            int inactiveColor = Theme.multAlpha(Theme.getColor(Theme.key_player_time, resourcesProvider), 0.35f);
+            paint.setColor(Theme.multAlpha(sheetBackground, 0.92f));
+            rect.set(0, 0, w, h);
+            canvas.drawRoundRect(rect, outerRadius, outerRadius, paint);
 
-            paint.setColor(ColorUtils.blendARGB(inactiveColor, activeColor, t0));
-            rect.set(x, y, x + w0, y + h);
-            canvas.drawRoundRect(rect, r, r, paint);
+            paint.setColor(Theme.multAlpha(titleColor, 0.08f));
+            canvas.drawRoundRect(rect, outerRadius, outerRadius, paint);
 
-            paint.setColor(ColorUtils.blendARGB(inactiveColor, activeColor, t1));
-            rect.set(x + w0 + gap, y, x + totalW, y + h);
-            canvas.drawRoundRect(rect, r, r, paint);
+            float inset = AndroidUtilities.dp(3);
+            float pillW = (w - inset * 2f) / 2f;
+            float pillX = inset + pageOffset * pillW;
+            float innerRadius = (h - inset * 2f) / 2f;
+            paint.setColor(Theme.multAlpha(titleColor, 0.15f));
+            rect.set(pillX, inset, pillX + pillW, h - inset);
+            canvas.drawRoundRect(rect, innerRadius, innerRadius, paint);
         }
     }
 }
