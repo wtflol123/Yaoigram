@@ -3889,7 +3889,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (isProfilePlaylist) {
                 actionBar.setVisibility(vis > 0f ? View.VISIBLE : View.GONE);
                 actionBar.setAlpha(1.0f);
-                actionBarSlideProperty.setValue(actionBar, vis);
+                actionBarSlideProperty.set(actionBar, vis);
                 if (actionBarBackground != null) {
                     actionBarBackground.setAlpha(vis);
                 }
