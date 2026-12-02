@@ -2016,6 +2016,12 @@ object NaConfig {
             ConfigItem.configTypeBool,
             true
         )
+    val showLyricsInPlayerSheet =
+        addConfig(
+            "ShowLyricsInPlayerSheet",
+            ConfigItem.configTypeBool,
+            false
+        )
 
     val preferredTranslateTargetLangList = ArrayList<String>()
     fun updatePreferredTranslateTargetLangList() {
