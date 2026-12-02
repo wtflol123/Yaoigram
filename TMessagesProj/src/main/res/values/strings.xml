@@ -12180,6 +12180,5 @@
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
     <string name="ShowLyricsInPlayerBar">Show lyrics in player bar</string>
-    <string name="PlayerLyrics">Lyrics</string>
     <string name="PlayerNoLyrics">No lyrics</string>
 </resources>

@@ -110,30 +110,13 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.lyricsDidLoad);
     }
 
-    public void setTopMargin(int topMargin) {
-        ViewGroup.LayoutParams lp = getLayoutParams();
-        if (lp instanceof FrameLayout.LayoutParams) {
-            ((FrameLayout.LayoutParams) lp).topMargin = topMargin;
-        }
-    }
-
-    public void addMenuOption(ItemOptions options, Runnable onToggle) {
-        MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
-        boolean isMusic = msg != null && msg.isMusic();
-        options.addCheckedIf(isMusic, NaConfig.INSTANCE.getShowLyricsInPlayerSheet().Bool(), LocaleController.getString(R.string.PlayerLyrics), () -> {
-            options.dismiss();
-            NaConfig.INSTANCE.getShowLyricsInPlayerSheet().toggleConfigBool();
-            onToggle.run();
-        });
-    }
-
     public void onTrackChanged(MessageObject messageObject, boolean sameMessageObject) {
         String key = messageObject != null ? LyricsController.getInstance().buildKey(messageObject) : null;
         if (!sameMessageObject || !TextUtils.equals(key, currentLyricsKey)) {
             currentLyricsKey = key;
             activeLyricIdx = -1;
         }
-        if (isEnabledForCurrentTrack() && messageObject != null && messageObject.isMusic()) {
+        if (getVisibility() == View.VISIBLE && messageObject != null && messageObject.isMusic()) {
             LyricsController.getInstance().requestLyrics(messageObject);
             bind(messageObject);
         }
@@ -148,6 +131,22 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
         } else {
             bind(null);
         }
+    }
+
+    public void ensureBoundForCurrentTrack() {
+        MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
+        if (msg == null || !msg.isMusic()) {
+            bind(null);
+            return;
+        }
+        String key = LyricsController.getInstance().buildKey(msg);
+        if (TextUtils.equals(key, currentLyricsKey) && listView.getVisibility() == View.VISIBLE && !adapter.lines.isEmpty()) {
+            return;
+        }
+        currentLyricsKey = key;
+        activeLyricIdx = -1;
+        LyricsController.getInstance().requestLyrics(msg);
+        bind(msg);
     }
 
     public void syncProgress(MessageObject messageObject, boolean animated) {
@@ -195,7 +194,7 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
             }
         } else if (id == NotificationCenter.lyricsDidLoad) {
             String key = args != null && args.length > 0 && args[0] instanceof String ? (String) args[0] : null;
-            if (key != null && TextUtils.equals(key, currentLyricsKey) && isEnabledForCurrentTrack()) {
+            if (key != null && TextUtils.equals(key, currentLyricsKey) && getVisibility() == View.VISIBLE) {
                 MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
                 if (msg != null && msg.isMusic()) {
                     bind(msg);
