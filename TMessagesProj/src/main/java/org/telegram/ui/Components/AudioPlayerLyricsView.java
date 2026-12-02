@@ -42,13 +42,13 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
     private String currentLyricsKey;
     private int activeLyricIdx = -1;
 
-    public AudioPlayerLyricsView(Context context, int currentAccount, boolean isProfilePlaylist, Theme.ResourcesProvider resourcesProvider) {
+    public AudioPlayerLyricsView(Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.currentAccount = currentAccount;
         this.resourcesProvider = resourcesProvider;
 
         setVisibility(View.GONE);
-        setBackgroundColor(getThemedColor(isProfilePlaylist ? Theme.key_windowBackgroundGray : Theme.key_dialogBackground));
+        setBackgroundColor(getThemedColor(Theme.key_dialogBackground));
 
         listView = new RecyclerListView(context) {
             @Override

@@ -1309,7 +1309,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         containerView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         listView.setAdapter(listAdapter = new ListAdapter(context));
         ThemeBind.listGlowColor(listView, Theme.key_dialogScrollGlow, resourcesProvider);
-        lyricsView = new AudioPlayerLyricsView(context, currentAccount, isProfilePlaylist, resourcesProvider);
+        lyricsView = new AudioPlayerLyricsView(context, currentAccount, resourcesProvider);
         containerView.addView(lyricsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 179 + (!isMyList() && !noforwards ? 52 : 0)));
         listView.setOnItemClickListener((view, position) -> {
             if (view instanceof AudioPlayerCell) {
@@ -1599,6 +1599,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         updateTitle(false);
         updateRepeatButton();
         updateEmptyView();
+        lyricsView.updateColors(getThemedColor(isProfilePlaylist ? Theme.key_windowBackgroundGray : Theme.key_dialogBackground));
         updateLyricsVisibility(true);
     }
 
