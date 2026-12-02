@@ -69,6 +69,7 @@ import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.LocationController;
+import org.telegram.messenger.LyricsController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -111,6 +112,7 @@ import me.vkryl.android.animator.ReplaceAnimator;
 import me.vkryl.core.lambda.Destroyable;
 
 import tw.nekomimi.nekogram.NekoConfig;
+import xyz.nextalone.nagram.NaConfig;
 
 public class FragmentContextView extends FrameLayout implements NotificationCenter.NotificationCenterDelegate, VoIPService.StateListener, GroupCallMessagesController.CallMessageListener, Theme.Colorable  {
     public final static int STYLE_NOT_SET = -1,
@@ -167,6 +169,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private int currentProgress = -1;
 
     private MessageObject lastMessageObject;
+    private String currentLyricsKey;
+    private int lastLyricLineIndex = -2;
+    private CharSequence defaultPlayerTitle;
     protected float topPadding;
     private boolean visible;
     @Style
@@ -1427,6 +1432,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         visible = false;
         notificationsLocker.unlock();
         topPadding = 0;
+        lastMessageObject = null;
+        currentLyricsKey = null;
+        lastLyricLineIndex = -2;
+        defaultPlayerTitle = null;
 
         removeObservers();
         if (!isLocation) {
@@ -1484,7 +1493,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                     .add(NotificationCenter.groupCallTypingsUpdated)
                     .add(NotificationCenter.historyImportProgressChanged)
                     .add(NotificationCenter.liveStoryUpdated)
-                    .add(NotificationCenter.messagePlayingProgressDidChanged);
+                    .add(NotificationCenter.messagePlayingProgressDidChanged)
+                    .add(NotificationCenter.messagePlayingDidSeek);
                 GroupCallMessagesController.getInstance(a).subscribeToCallMessages(0, this);
             }
 
@@ -1495,7 +1505,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 .add(NotificationCenter.didEndCall)
                 .add(NotificationCenter.webRtcSpeakerAmplitudeEvent)
                 .add(NotificationCenter.webRtcMicAmplitudeEvent)
-                .add(NotificationCenter.groupCallVisibilityChanged);
+                .add(NotificationCenter.groupCallVisibilityChanged)
+                .add(NotificationCenter.lyricsDidLoad);
 
             if (LivePlayer.recording != null) {
                 checkLiveStory(true);
@@ -1563,6 +1574,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 checkCall(false);
             }
             checkPlayer(false);
+            if (id == NotificationCenter.messagePlayingPlayStateChanged) {
+                updateLyricsLine(false);
+            }
         } else if (id == NotificationCenter.didStartedCall || id == NotificationCenter.groupCallUpdated || id == NotificationCenter.groupCallVisibilityChanged) {
             checkCall(false);
             if (currentStyle == STYLE_ACTIVE_GROUP_CALL) {
@@ -1632,6 +1646,16 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         } else if (id == NotificationCenter.messagePlayingProgressDidChanged) {
             if (currentStyle == STYLE_AUDIO_PLAYER) {
                 invalidate();
+                updateLyricsLine(true);
+            }
+        } else if (id == NotificationCenter.messagePlayingDidSeek) {
+            if (currentStyle == STYLE_AUDIO_PLAYER) {
+                updateLyricsLine(false);
+            }
+        } else if (id == NotificationCenter.lyricsDidLoad) {
+            if (currentStyle == STYLE_AUDIO_PLAYER && args != null && args.length > 0 && args[0] != null && args[0].equals(currentLyricsKey)) {
+                lastLyricLineIndex = -2;
+                updateLyricsLine(false);
             }
         }
     }
@@ -1864,6 +1888,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         boolean wasVisible = visible;
         if (messageObject == null || messageObject.getId() == 0 || messageObject.isVideo()) {
             lastMessageObject = null;
+            currentLyricsKey = null;
+            lastLyricLineIndex = -2;
+            defaultPlayerTitle = null;
             boolean callAvailable = supportsCalls && VoIPService.getSharedInstance() != null && !VoIPService.getSharedInstance().isHangingUp() && VoIPService.getSharedInstance().getCallState() != VoIPService.STATE_WAITING_INCOMING && !GroupCallPip.isShowing();
             if (!isPlayingVoice() && !callAvailable && chatActivity != null && !GroupCallPip.isShowing()) {
                 ChatObject.Call call = chatActivity.getGroupCall();
@@ -2040,7 +2067,62 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 TypefaceSpan span = new TypefaceSpan(AndroidUtilities.bold(), 0, getThemedColor(Theme.key_inappPlayerPerformer));
                 stringBuilder.setSpan(span, 0, messageObject.getMusicAuthor().length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
                 titleTextView.setText(stringBuilder, !create && wasVisible && isMusic);
+                if (isMusic) {
+                    defaultPlayerTitle = stringBuilder;
+                    lastLyricLineIndex = -2;
+                    if (NaConfig.INSTANCE.getShowLyricsInPlayerBar().Bool()) {
+                        currentLyricsKey = LyricsController.getInstance().buildKey(messageObject);
+                        LyricsController.getInstance().requestLyrics(messageObject);
+                        updateLyricsLine(false);
+                    } else {
+                        currentLyricsKey = null;
+                    }
+                } else {
+                    currentLyricsKey = null;
+                    lastLyricLineIndex = -2;
+                    defaultPlayerTitle = null;
+                }
             }
+        }
+    }
+
+    private void updateLyricsLine(boolean animated) {
+        if (titleTextView == null || currentStyle != STYLE_AUDIO_PLAYER || !visible || !isMusic || lastMessageObject == null) {
+            return;
+        }
+        if (!NaConfig.INSTANCE.getShowLyricsInPlayerBar().Bool()) {
+            if (lastLyricLineIndex != -2 && defaultPlayerTitle != null) {
+                lastLyricLineIndex = -2;
+                titleTextView.setText(defaultPlayerTitle, animated);
+            }
+            return;
+        }
+        LyricsController.LyricsEntry entry = LyricsController.getInstance().getLyrics(lastMessageObject);
+        if (entry == null && lastLyricLineIndex == -2) {
+            currentLyricsKey = LyricsController.getInstance().buildKey(lastMessageObject);
+            LyricsController.getInstance().requestLyrics(lastMessageObject);
+        }
+        if (entry == null || entry.notFound || entry.lines == null || entry.lines.isEmpty()) {
+            if (lastLyricLineIndex != -1 && lastLyricLineIndex != -2 && defaultPlayerTitle != null) {
+                titleTextView.setText(defaultPlayerTitle, animated);
+            }
+            lastLyricLineIndex = -1;
+            return;
+        }
+        long posMs = MediaController.getInstance().getProgressMs(lastMessageObject);
+        if (posMs < 0) {
+            posMs = (long) (lastMessageObject.audioProgress * lastMessageObject.getDuration() * 1000.0);
+        }
+        int idx = LyricsController.findLineIndex(entry.lines, posMs);
+        if (idx == lastLyricLineIndex) {
+            return;
+        }
+        lastLyricLineIndex = idx;
+        String lyricText = idx >= 0 ? entry.lines.get(idx).text : null;
+        if (!TextUtils.isEmpty(lyricText)) {
+            titleTextView.setText(lyricText, animated);
+        } else if (defaultPlayerTitle != null) {
+            titleTextView.setText(defaultPlayerTitle, animated);
         }
     }
 
