@@ -377,6 +377,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 if (padWithItem) {
                     padding = 0;
                 }
+                int topInset = pagerView != null ? pagerView.getTopOverlayInset() : 0;
+                if (topInset > 0 && padding < topInset) {
+                    padding = topInset;
+                }
                 if (listView.getPaddingTop() != padding) {
                     listView.setPadding(0, padding, 0, searching && keyboardVisible ? 0 : listView.getPaddingBottom());
                 }
@@ -396,8 +400,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             public boolean onInterceptTouchEvent(MotionEvent ev) {
                 if (ev.getAction() == MotionEvent.ACTION_DOWN && scrollOffsetY != 0 && actionBar.getAlpha() == 0.0f) {
                     boolean dismiss;
-                    float pageOffset = pagerView != null ? pagerView.getPageOffset() : 0f;
-                    if (listAdapter.getItemCount() > 0 || pageOffset > 0f) {
+                    boolean onLyricsPage = pagerView != null && (pagerView.getCurrentPage() == 1 || pagerView.getPageOffset() > 0f);
+                    if (listAdapter.getItemCount() > 0 || onLyricsPage) {
                         dismiss = ev.getY() < scrollOffsetY + dp(12);
                     } else if (pagerView != null && pagerView.isSwipeEnabled()) {
                         dismiss = ev.getY() < pagerView.getTop();
@@ -422,14 +426,14 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
             @Override
             protected void onDraw(Canvas canvas) {
-                float pageOffset = pagerView != null ? pagerView.getPageOffset() : 0f;
-                if (playlist.size() <= 1 && pageOffset < 1f) {
+                boolean onLyricsPage = pagerView != null && pagerView.getCurrentPage() == 1;
+                if (playlist.size() <= 1 && !onLyricsPage) {
                     shadowDrawable.setBounds(0, getMeasuredHeight() - playerLayout.getMeasuredHeight() - backgroundPaddingTop, getMeasuredWidth(), getMeasuredHeight());
                     shadowDrawable.draw(canvas);
-                    if (isProfilePlaylist && pageOffset == 0f) {
+                    if (isProfilePlaylist) {
                         actionBar.setVisibility(View.GONE);
                     }
-                } else if (pageOffset >= 1f) {
+                } else if (onLyricsPage) {
                     shadowDrawable.setBounds(0, -backgroundPaddingTop - ActionBar.getCurrentActionBarHeight(), getMeasuredWidth(), getMeasuredHeight() + dp(15) + backgroundPaddingTop);
                     shadowDrawable.draw(canvas);
                     if (isProfilePlaylist) {
@@ -1476,7 +1480,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
         if (isProfilePlaylist) {
             listView.setSections();
-            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider));
+            int profileBg = Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider);
+            setBackgroundColor(profileBg);
+            if (actionBarBackground != null) {
+                actionBarBackground.setBackgroundColor(profileBg);
+            }
 
             actionBar.setAlpha(1.0f);
             actionBarBackground.setAlpha(0.0f);
@@ -1626,13 +1634,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         if (playerLayout == null) {
             return 0;
         }
-        float pageOffset = pagerView != null ? pagerView.getPageOffset() : 0f;
-        if (playlist.size() <= 1 && pageOffset <= 0f) {
+        boolean onLyricsPage = pagerView != null && pagerView.getCurrentPage() == 1;
+        if (playlist.size() <= 1 && !onLyricsPage) {
             return playerLayout.getMeasuredHeight() + backgroundPaddingTop;
-        } else if (pageOffset >= 1f) {
+        } else if (onLyricsPage) {
             return containerView.getMeasuredHeight();
-        } else if (playlist.size() <= 1) {
-            return (int) AndroidUtilities.lerp(playerLayout.getMeasuredHeight() + backgroundPaddingTop, containerView.getMeasuredHeight(), pageOffset);
         } else {
             int offset = dp(13);
             int top = scrollOffsetY - backgroundPaddingTop - offset;
@@ -1650,8 +1656,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
             top += AndroidUtilities.statusBarHeight;
 
-            int normalHeight = container.getMeasuredHeight() - top;
-            return pageOffset > 0f ? (int) AndroidUtilities.lerp(normalHeight, containerView.getMeasuredHeight(), pageOffset) : normalHeight;
+            return container.getMeasuredHeight() - top;
         }
     }
 
@@ -2508,6 +2513,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
             boolean isMusic = messageObject.isMusic();
             if (pagerView != null) {
+                pagerView.setCompactSingleTrack(!isProfilePlaylist && playlist.size() <= 1);
+                pagerView.setLeftLabel(getLeftTabLabel());
                 if (!isMusic && (pagerView.getCurrentPage() != 0 || pagerView.getPageOffset() > 0f)) {
                     pagerView.setSwipeEnabled(false);
                     applySettledPage(0, false);
@@ -2662,11 +2669,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (playlist.size() > 1) {
                 ThemeBind.backgroundColor(playerLayout, Theme.key_player_background, AudioPlayerAlert.this.resourcesProvider);
                 playerShadow.setVisibility(View.VISIBLE);
-                listView.setPadding(0, listView.getPaddingTop(), 0, dp(24));
+                listView.setPadding(0, listView.getPaddingTop(), 0, 0);
             } else {
                 ThemeBind.backgroundColor(playerLayout, Theme.key_player_background, AudioPlayerAlert.this.resourcesProvider);
                 playerShadow.setVisibility(View.VISIBLE);
                 listView.setPadding(0, listView.getPaddingTop(), 0, 0);
+            }
+            if (pagerView != null) {
+                pagerView.setCompactSingleTrack(!isProfilePlaylist && playlist.size() <= 1);
+                pagerView.setLeftLabel(getLeftTabLabel());
             }
             updateEmptyView();
         }
@@ -3845,11 +3856,18 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             castItem.setEnabledByColor(castItemButton != null && castItemButton.isConnected(), getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), getThemedColor(Theme.key_featuredStickers_addButton));
             castItem.setSelectorColor(castItemButton != null && castItemButton.isConnected() ? Theme.multAlpha(getThemedColor(Theme.key_featuredStickers_addButton), .10f) : getThemedColor(Theme.key_listSelector));
         }
+        if (isProfilePlaylist && actionBarBackground != null) {
+            actionBarBackground.setBackgroundColor(sheetBackground);
+        }
         if (pagerView != null) {
             pagerView.updateColors(sheetBackground);
         } else if (lyricsView != null) {
             lyricsView.updateColors(sheetBackground);
         }
+    }
+
+    private String getLeftTabLabel() {
+        return getString(isProfilePlaylist || playlist.size() > 1 ? R.string.PlayerPlaylist : R.string.PlayerTrack);
     }
 
     private void restorePagerStateFromConfig() {
@@ -3859,6 +3877,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
         boolean isMusic = msg != null && msg.isMusic();
         pagerView.setSwipeEnabled(isMusic);
+        pagerView.setCompactSingleTrack(!isProfilePlaylist && playlist.size() <= 1);
+        pagerView.setLeftLabel(getLeftTabLabel());
         int initialPage = isMusic && NaConfig.INSTANCE.getShowLyricsInPlayerSheet().Bool() ? 1 : 0;
         pagerView.setPageImmediate(initialPage);
         applySettledPage(initialPage, initialPage == 1);
@@ -3883,29 +3903,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         if (offset > 0.15f && actionBar != null && actionBar.isSearchFieldVisible()) {
             actionBar.closeSearchField();
         }
-        if (actionBar != null) {
-            float baseVisible = (playlist.size() > 1 && actionBar.getTag() != null) ? 1.0f : 0.0f;
-            float vis = Math.max(baseVisible, offset);
-            if (isProfilePlaylist) {
-                actionBar.setVisibility(vis > 0f ? View.VISIBLE : View.GONE);
-                actionBar.setAlpha(1.0f);
-                actionBarSlideProperty.set(actionBar, vis);
-                if (actionBarBackground != null) {
-                    actionBarBackground.setAlpha(vis);
-                }
-                if (actionBarShadow != null) {
-                    actionBarShadow.setAlpha(vis);
-                }
-            } else {
-                actionBar.setVisibility(View.VISIBLE);
-                actionBar.setAlpha(vis);
-                if (actionBarShadow != null) {
-                    actionBarShadow.setAlpha(vis);
-                }
-            }
-        }
         updateEmptyView();
-        containerView.invalidate();
     }
 
     private void onPagerSettled(int page) {
@@ -3926,11 +3924,22 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
             listView.setVisibility(View.GONE);
             lyricsView.setVisibility(View.VISIBLE);
-            updatePagerVisuals(1.0f);
             if (actionBar != null) {
+                actionBar.setVisibility(View.VISIBLE);
                 actionBar.setTranslationY(0);
+                if (isProfilePlaylist) {
+                    actionBar.setAlpha(1.0f);
+                    actionBarSlideProperty.set(actionBar, 1.0f);
+                    if (actionBarBackground != null) {
+                        actionBarBackground.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
+                        actionBarBackground.setAlpha(1.0f);
+                    }
+                } else {
+                    actionBar.setAlpha(1.0f);
+                }
             }
             if (actionBarShadow != null) {
+                actionBarShadow.setAlpha(1.0f);
                 actionBarShadow.setTranslationY(0);
             }
             if (requestAndBind) {
@@ -3941,10 +3950,41 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (playlist.size() > 1) {
                 listView.setVisibility(View.VISIBLE);
                 listView.setTranslationY(0);
+                float barVal = actionBar != null && actionBar.getTag() != null ? 1.0f : 0.0f;
+                if (actionBar != null) {
+                    actionBar.setVisibility(View.VISIBLE);
+                    if (isProfilePlaylist) {
+                        actionBar.setAlpha(1.0f);
+                        actionBarSlideProperty.set(actionBar, barVal);
+                        if (actionBarBackground != null) {
+                            actionBarBackground.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
+                            actionBarBackground.setAlpha(barVal);
+                        }
+                    } else {
+                        actionBar.setAlpha(barVal);
+                    }
+                }
+                if (actionBarShadow != null) {
+                    actionBarShadow.setAlpha(barVal);
+                }
             } else {
                 listView.setVisibility(View.GONE);
+                if (actionBar != null) {
+                    if (isProfilePlaylist) {
+                        actionBarSlideProperty.set(actionBar, 0.0f);
+                        actionBar.setVisibility(View.GONE);
+                        if (actionBarBackground != null) {
+                            actionBarBackground.setAlpha(0.0f);
+                        }
+                    } else {
+                        actionBar.setVisibility(View.VISIBLE);
+                        actionBar.setAlpha(0.0f);
+                    }
+                }
+                if (actionBarShadow != null) {
+                    actionBarShadow.setAlpha(0.0f);
+                }
             }
-            updatePagerVisuals(0.0f);
             updateLayout();
         }
         updateEmptyView();
