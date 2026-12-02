@@ -41,7 +41,6 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
 
     private String currentLyricsKey;
     private int activeLyricIdx = -1;
-    private int topPadding;
 
     public AudioPlayerLyricsView(Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -55,10 +54,9 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 int h = MeasureSpec.getSize(heightSpec);
-                int centerPad = Math.max(0, (h - AndroidUtilities.dp(40)) / 2);
-                int padTop = Math.max(topPadding, centerPad);
-                if (getPaddingTop() != padTop || getPaddingBottom() != centerPad) {
-                    setPadding(0, padTop, 0, centerPad);
+                int pad = Math.max(0, (h - AndroidUtilities.dp(40)) / 2);
+                if (getPaddingTop() != pad || getPaddingBottom() != pad) {
+                    setPadding(0, pad, 0, pad);
                 }
                 super.onMeasure(widthSpec, heightSpec);
             }
@@ -112,15 +110,21 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.lyricsDidLoad);
     }
 
-    public void setTopPadding(int topPadding) {
-        if (this.topPadding != topPadding) {
-            this.topPadding = topPadding;
-            listView.requestLayout();
-            ViewGroup.LayoutParams lp = emptyView.getLayoutParams();
-            if (lp instanceof FrameLayout.LayoutParams) {
-                ((FrameLayout.LayoutParams) lp).topMargin = topPadding / 2;
-                emptyView.setLayoutParams(lp);
-            }
+    public void setTopMargin(int topMargin) {
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        if (lp instanceof FrameLayout.LayoutParams) {
+            ((FrameLayout.LayoutParams) lp).topMargin = topMargin;
+        }
+    }
+
+    public void addMenuOption(ItemOptions options, Runnable onToggle) {
+        MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
+        if (msg != null && msg.isMusic()) {
+            options.addChecked(NaConfig.INSTANCE.getShowLyricsInPlayerSheet().Bool(), R.drawable.msg_stories_caption, LocaleController.getString(R.string.PlayerLyrics), () -> {
+                options.dismiss();
+                NaConfig.INSTANCE.getShowLyricsInPlayerSheet().toggleConfigBool();
+                onToggle.run();
+            });
         }
     }
 
@@ -130,7 +134,7 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
             currentLyricsKey = key;
             activeLyricIdx = -1;
         }
-        if (getVisibility() == View.VISIBLE && messageObject != null && messageObject.isMusic()) {
+        if (isEnabledForCurrentTrack() && messageObject != null && messageObject.isMusic()) {
             LyricsController.getInstance().requestLyrics(messageObject);
             bind(messageObject);
         }
@@ -145,22 +149,6 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
         } else {
             bind(null);
         }
-    }
-
-    public void ensureBoundForCurrentTrack() {
-        MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
-        if (msg == null || !msg.isMusic()) {
-            bind(null);
-            return;
-        }
-        String key = LyricsController.getInstance().buildKey(msg);
-        if (TextUtils.equals(key, currentLyricsKey) && listView.getVisibility() == View.VISIBLE && !adapter.lines.isEmpty()) {
-            return;
-        }
-        currentLyricsKey = key;
-        activeLyricIdx = -1;
-        LyricsController.getInstance().requestLyrics(msg);
-        bind(msg);
     }
 
     public void syncProgress(MessageObject messageObject, boolean animated) {
@@ -208,7 +196,7 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
             }
         } else if (id == NotificationCenter.lyricsDidLoad) {
             String key = args != null && args.length > 0 && args[0] instanceof String ? (String) args[0] : null;
-            if (key != null && TextUtils.equals(key, currentLyricsKey) && getVisibility() == View.VISIBLE) {
+            if (key != null && TextUtils.equals(key, currentLyricsKey) && isEnabledForCurrentTrack()) {
                 MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
                 if (msg != null && msg.isMusic()) {
                     bind(msg);
