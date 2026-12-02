@@ -153,6 +153,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     private ImageView emptyImageView;
     private TextView emptyTitleTextView;
     private TextView emptySubtitleTextView;
+    private AudioPlayerLyricsView lyricsView;
 
     private FrameLayout playerLayout;
     private ButtonWithCounterView saveToProfileButton;
@@ -347,6 +348,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 LayoutParams layoutParams = (LayoutParams) listView.getLayoutParams();
                 layoutParams.topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
 
+                if (lyricsView != null) {
+                    lyricsView.setTopMargin(ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight);
+                }
+
                 layoutParams = (LayoutParams) actionBarShadow.getLayoutParams();
                 layoutParams.topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
 
@@ -394,7 +399,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             public boolean onInterceptTouchEvent(MotionEvent ev) {
                 if (ev.getAction() == MotionEvent.ACTION_DOWN && scrollOffsetY != 0 && actionBar.getAlpha() == 0.0f) {
                     boolean dismiss;
-                    if (listAdapter.getItemCount() > 0) {
+                    if (listAdapter.getItemCount() > 0 || (lyricsView != null && lyricsView.getVisibility() == View.VISIBLE)) {
                         dismiss = ev.getY() < scrollOffsetY + dp(12);
                     } else {
                         dismiss = ev.getY() < getMeasuredHeight() - dp(179 + (!isMyList() && !noforwards ? 52 : 0) + 12);
@@ -417,12 +422,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
             @Override
             protected void onDraw(Canvas canvas) {
-                if (playlist.size() <= 1) {
+                boolean lyricsShowing = lyricsView != null && lyricsView.getVisibility() == View.VISIBLE;
+                if (playlist.size() <= 1 && !lyricsShowing) {
                     shadowDrawable.setBounds(0, getMeasuredHeight() - playerLayout.getMeasuredHeight() - backgroundPaddingTop, getMeasuredWidth(), getMeasuredHeight());
                     shadowDrawable.draw(canvas);
                     if (isProfilePlaylist) {
                         actionBar.setVisibility(View.GONE);
                     }
+                } else if (lyricsShowing) {
+                    shadowDrawable.setBounds(0, -backgroundPaddingTop - ActionBar.getCurrentActionBarHeight(), getMeasuredWidth(), getMeasuredHeight() + dp(15) + backgroundPaddingTop);
+                    shadowDrawable.draw(canvas);
                 } else {
                     if (listView.getVisibility() != View.VISIBLE) return;
 
@@ -1295,6 +1304,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         containerView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         listView.setAdapter(listAdapter = new ListAdapter(context));
         ThemeBind.listGlowColor(listView, Theme.key_dialogScrollGlow, resourcesProvider);
+        lyricsView = new AudioPlayerLyricsView(context, currentAccount, isProfilePlaylist, resourcesProvider);
+        containerView.addView(lyricsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 179 + (!isMyList() && !noforwards ? 52 : 0)));
         listView.setOnItemClickListener((view, position) -> {
             if (view instanceof AudioPlayerCell) {
                 ((AudioPlayerCell) view).didPressedButton();
@@ -1583,6 +1594,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         updateTitle(false);
         updateRepeatButton();
         updateEmptyView();
+        updateLyricsVisibility(true);
     }
 
     @Override
@@ -1590,8 +1602,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         if (playerLayout == null) {
             return 0;
         }
-        if (playlist.size() <= 1) {
+        boolean lyricsShowing = lyricsView != null && lyricsView.getVisibility() == View.VISIBLE;
+        if (playlist.size() <= 1 && !lyricsShowing) {
             return playerLayout.getMeasuredHeight() + backgroundPaddingTop;
+        } else if (lyricsShowing) {
+            return containerView.getMeasuredHeight();
         } else {
             int offset = dp(13);
             int top = scrollOffsetY - backgroundPaddingTop - offset;
@@ -1631,7 +1646,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     }
 
     private void updateEmptyView() {
-        emptyView.setVisibility(searching && listAdapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
+        boolean lyricsShowing = lyricsView != null && lyricsView.getVisibility() == View.VISIBLE;
+        emptyView.setVisibility(!lyricsShowing && searching && listAdapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
         updateEmptyViewPosition();
     }
 
@@ -2192,6 +2208,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.moreMusicDidLoad);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.musicIdsLoaded);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.messagePlayingSpeedChanged);
+        if (lyricsView != null) {
+            lyricsView.detach();
+        }
         DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
         if (instance == this) {
             instance = null;
@@ -2334,6 +2353,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
             seekBarView.updateTimestamps(messageObject, null);
         }
+        if (lyricsView != null) {
+            lyricsView.syncProgress(messageObject, true);
+        }
     }
 
     private void checkIfMusicDownloaded(MessageObject messageObject) {
@@ -2448,6 +2470,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (!sameMessageObject) {
                 preloadNeighboringThumbs();
             }
+            if (lyricsView != null) {
+                lyricsView.onTrackChanged(messageObject, sameMessageObject);
+            }
+            updateLyricsVisibility(false);
         }
     }
 
@@ -2551,12 +2577,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         private boolean listViewIsVisible;
         public void setup() {
             listViewIsVisible = playlist.size() > 1;
-            if (listViewIsVisible) {
+            boolean lyricsShowing = AudioPlayerLyricsView.isEnabledForCurrentTrack();
+            if (listViewIsVisible && !lyricsShowing) {
                 listView.setVisibility(View.VISIBLE);
                 listView.setTranslationY(0);
             } else {
                 listView.setVisibility(View.GONE);
-                listView.setTranslationY(AndroidUtilities.displaySize.y);
+                listView.setTranslationY(lyricsShowing ? 0 : AndroidUtilities.displaySize.y);
             }
         }
 
@@ -2996,6 +3023,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             AndroidUtilities.removeFromParent(castItemButton);
             castItem.addView(castItemButton, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             updateColors();
+        }
+        if (lyricsView != null) {
+            lyricsView.addMenuOption(o, () -> updateLyricsVisibility(true));
         }
         o.addIf(isMyList(), R.drawable.msg_delete, getString(R.string.ProfilePlaylistRemoveFromProfile), true, () -> {
             o.dismiss();
@@ -3770,6 +3800,49 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             castItem.setEnabledByColor(castItemButton != null && castItemButton.isConnected(), getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), getThemedColor(Theme.key_featuredStickers_addButton));
             castItem.setSelectorColor(castItemButton != null && castItemButton.isConnected() ? Theme.multAlpha(getThemedColor(Theme.key_featuredStickers_addButton), .10f) : getThemedColor(Theme.key_listSelector));
         }
+        if (lyricsView != null) {
+            lyricsView.updateColors(sheetBackground);
+        }
+    }
+
+    private void updateLyricsVisibility(boolean requestAndBind) {
+        if (lyricsView == null) {
+            return;
+        }
+        boolean show = AudioPlayerLyricsView.isEnabledForCurrentTrack();
+        if (show && actionBar != null && actionBar.isSearchFieldVisible()) {
+            actionBar.closeSearchField();
+        }
+        if (show) {
+            listView.setVisibility(View.GONE);
+            lyricsView.setVisibility(View.VISIBLE);
+            if (actionBar != null) {
+                actionBar.setVisibility(View.VISIBLE);
+                actionBar.setAlpha(1.0f);
+                actionBar.setTranslationY(0);
+            }
+            if (actionBarShadow != null) {
+                actionBarShadow.setAlpha(1.0f);
+                actionBarShadow.setTranslationY(0);
+            }
+            if (requestAndBind) {
+                lyricsView.requestAndBindCurrent();
+            }
+        } else {
+            lyricsView.setVisibility(View.GONE);
+            if (playlist.size() > 1) {
+                listView.setVisibility(View.VISIBLE);
+                listView.setTranslationY(0);
+            } else {
+                listView.setVisibility(View.GONE);
+                if (isProfilePlaylist && actionBar != null) {
+                    actionBar.setVisibility(View.GONE);
+                }
+            }
+            updateLayout();
+        }
+        updateEmptyView();
+        containerView.invalidate();
     }
 
     private boolean delegateColorsApplied;
