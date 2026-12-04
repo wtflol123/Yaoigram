@@ -423,6 +423,7 @@ public class NotificationCenter {
     public static final int feedTabVisibleToggled = totalEvents++;
 
     public static final int lyricsDidLoad = totalEvents++;
+    public static final int chatBackupExportUpdated = totalEvents++;
 
     private final SparseArray<ArrayList<NotificationCenterDelegate>> observers = new SparseArray<>();
     private final SparseArray<ArrayList<NotificationCenterDelegate>> removeAfterBroadcast = new SparseArray<>();

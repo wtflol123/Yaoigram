@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import tw.nekomimi.nekogram.backup.ChatBackupActivity;
 import tw.nekomimi.nekogram.config.cell.AbstractConfigCell;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import tw.nekomimi.nekogram.settings.BaseNekoXSettingsActivity;
@@ -67,6 +68,10 @@ public class SettingsHelper {
                 case "chats":
                 case "c":
                     fragment = nekox_fragment = new NekoChatSettingsActivity();
+                    break;
+                case "chatbackup":
+                case "backup":
+                    fragment = new ChatBackupActivity();
                     break;
                 case "appearance":
                 case "a":

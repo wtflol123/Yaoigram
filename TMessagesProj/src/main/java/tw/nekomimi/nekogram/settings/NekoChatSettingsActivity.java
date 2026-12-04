@@ -61,6 +61,7 @@ import java.util.stream.Collectors;
 
 import kotlin.Unit;
 import tw.nekomimi.nekogram.NekoConfig;
+import tw.nekomimi.nekogram.backup.ChatBackupActivity;
 import tw.nekomimi.nekogram.config.CellGroup;
 import tw.nekomimi.nekogram.config.ConfigItem;
 import tw.nekomimi.nekogram.config.cell.AbstractConfigCell;
@@ -207,6 +208,8 @@ public class NekoChatSettingsActivity extends BaseNekoXSettingsActivity implemen
             getString(R.string.Official),
             "Nekogram",
     }, null));
+    private final AbstractConfigCell chatBackupRow = cellGroup.appendCell(new ConfigCellTextDetailIcon("ChatBackup", getString(R.string.ChatBackupTitle), getString(R.string.ChatBackupSubtitle), R.drawable.msg_archive, true, () ->
+            presentFragment(new ChatBackupActivity())));
     private final AbstractConfigCell dividerChats = cellGroup.appendCell(new ConfigCellDivider());
 
     // Double Tap
