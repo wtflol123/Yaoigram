@@ -406,6 +406,11 @@
     <string name="ChatBackupStateCancelled">Export cancelled — no partial file was saved</string>
     <string name="ChatBackupStateFailed">Export failed: %1$s</string>
     <string name="ChatBackupDialogsScanned">Dialogs scanned: %1$d</string>
+    <string name="ChatBackupEtaRemaining">~%1$s left</string>
+    <string name="ChatBackupCachedHits">%1$d cached</string>
+    <string name="ChatBackupSummaryCached">Reused from metadata cache</string>
+    <string name="ChatBackupClearCache">Clear Metadata Cache (%1$d)</string>
+    <string name="ChatBackupCacheCleared">Metadata cache cleared</string>
     <string name="ChatBackupSummaryTotal">Exported chats</string>
     <string name="ChatBackupSummaryUsername">Public (@username)</string>
     <string name="ChatBackupSummaryInvite">Private invite link</string>

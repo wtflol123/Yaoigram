@@ -4,6 +4,8 @@ import android.text.TextUtils;
 
 import androidx.collection.LongSparseArray;
 
+import org.telegram.SQLite.SQLiteCursor;
+import org.telegram.SQLite.SQLiteDatabase;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BaseController;
 import org.telegram.messenger.ChatObject;
@@ -11,12 +13,14 @@ import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.DispatchQueue;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Random;
@@ -51,7 +55,10 @@ public class ChatBackupExporter extends BaseController {
         public final int metadataTotal;
         public final int metadataProcessed;
         public final int metadataFailed;
+        public final int metadataCachedHits;
         public final int floodWaitRemainingSeconds;
+        public final int estimatedRemainingSeconds;
+        public final int persistentCacheCount;
         public final String errorMessage;
         public final ChatBackupSchema.BackupDocument completedDocument;
         public final String completedJson;
@@ -63,7 +70,10 @@ public class ChatBackupExporter extends BaseController {
                 int metadataTotal,
                 int metadataProcessed,
                 int metadataFailed,
+                int metadataCachedHits,
                 int floodWaitRemainingSeconds,
+                int estimatedRemainingSeconds,
+                int persistentCacheCount,
                 String errorMessage,
                 ChatBackupSchema.BackupDocument completedDocument,
                 String completedJson,
@@ -74,7 +84,10 @@ public class ChatBackupExporter extends BaseController {
             this.metadataTotal = metadataTotal;
             this.metadataProcessed = metadataProcessed;
             this.metadataFailed = metadataFailed;
+            this.metadataCachedHits = metadataCachedHits;
             this.floodWaitRemainingSeconds = floodWaitRemainingSeconds;
+            this.estimatedRemainingSeconds = estimatedRemainingSeconds;
+            this.persistentCacheCount = persistentCacheCount;
             this.errorMessage = errorMessage;
             this.completedDocument = completedDocument;
             this.completedJson = completedJson;
@@ -90,22 +103,24 @@ public class ChatBackupExporter extends BaseController {
     private static final long DIALOG_PAGE_DELAY_MS = 500L;
     private static final long METADATA_BASE_DELAY_MS = 1100L;
     private static final int METADATA_JITTER_MS = 300;
+    private static final long INITIAL_AVG_LOOKUP_STEP_MS = 1400L;
     private static final int TRANSIENT_PAGINATION_RETRIES = 2;
+    private static final int CACHE_FLUSH_INTERVAL = 5;
+    private static final int SQLITE_BATCH_SIZE = 200;
 
     private static final class PendingItem {
         final TLRPC.Chat chat;
         final ChatBackupSchema.ChatEntry entry;
-        final boolean needsFullLookup;
 
-        PendingItem(TLRPC.Chat chat, ChatBackupSchema.ChatEntry entry, boolean needsFullLookup) {
+        PendingItem(TLRPC.Chat chat, ChatBackupSchema.ChatEntry entry) {
             this.chat = chat;
             this.entry = entry;
-            this.needsFullLookup = needsFullLookup;
         }
     }
 
     private final DispatchQueue queue;
     private final Listener listener;
+    private final ChatBackupMetadataCache metadataCache;
     private final Random random = new Random();
 
     private volatile int runGeneration = 0;
@@ -134,8 +149,13 @@ public class ChatBackupExporter extends BaseController {
     private int metadataCursor = 0;
     private int metadataTotalCount = 0;
     private int metadataFailedCount = 0;
+    private int metadataCachedHitsCount = 0;
+    private int persistentCacheCount = 0;
+    private int liveSuccessSinceFlush = 0;
 
-    // Rate-limit / flood-wait state
+    // ETA & rate-limit / flood-wait state
+    private long currentLookupStartMs = 0L;
+    private long avgLookupStepMs = INITIAL_AVG_LOOKUP_STEP_MS;
     private long floodWaitUntilMs = 0L;
     private Runnable scheduledStepRunnable;
     private Runnable floodTickRunnable;
@@ -150,6 +170,20 @@ public class ChatBackupExporter extends BaseController {
         super(account);
         this.queue = new DispatchQueue("ChatBackupExporter_" + account);
         this.listener = listener;
+        this.metadataCache = new ChatBackupMetadataCache(account);
+        refreshCacheCountAsync();
+    }
+
+    public void refreshCacheCountAsync() {
+        queue.postRunnable(() -> {
+            long userId = getUserConfig().getClientUserId();
+            int nowSec = getConnectionsManager().getCurrentTime();
+            int count = userId != 0 ? metadataCache.getCount(userId, nowSec) : 0;
+            synchronized (this) {
+                persistentCacheCount = count;
+            }
+            notifyListener();
+        });
     }
 
     public ExportSnapshot getSnapshot() {
@@ -169,6 +203,10 @@ public class ChatBackupExporter extends BaseController {
                 notifyListener();
                 return;
             }
+            long userId = getUserConfig().getClientUserId();
+            int nowSec = getConnectionsManager().getCurrentTime();
+            metadataCache.ensureLoaded(userId, nowSec);
+            int cachedCount = metadataCache.getCount(userId, nowSec);
             synchronized (this) {
                 if (isRunningState(state)) {
                     return;
@@ -176,6 +214,7 @@ public class ChatBackupExporter extends BaseController {
                 cancelTimersAndRequestLocked();
                 runGeneration++;
                 resetInternalLocked();
+                persistentCacheCount = cachedCount;
                 state = State.PAGINATING_DIALOGS;
             }
             notifyListener();
@@ -185,12 +224,15 @@ public class ChatBackupExporter extends BaseController {
 
     public void pause() {
         queue.postRunnable(() -> {
+            long userId = getUserConfig().getClientUserId();
+            metadataCache.saveIfDirty(userId);
             synchronized (this) {
                 if (state != State.PAGINATING_DIALOGS && state != State.FETCHING_METADATA && state != State.FLOOD_WAIT) {
                     return;
                 }
                 pausedPreviousState = state;
                 state = State.PAUSED;
+                currentLookupStartMs = 0L;
                 cancelTimersAndRequestLocked();
             }
             notifyListener();
@@ -210,7 +252,7 @@ public class ChatBackupExporter extends BaseController {
                         state = State.FLOOD_WAIT;
                         delay = remainingMs;
                     } else {
-                        state = pendingItems.isEmpty() ? State.PAGINATING_DIALOGS : State.FETCHING_METADATA;
+                        state = !pendingItems.isEmpty() ? State.FETCHING_METADATA : State.PAGINATING_DIALOGS;
                     }
                 } else {
                     state = pausedPreviousState;
@@ -226,6 +268,10 @@ public class ChatBackupExporter extends BaseController {
 
     public void cancel() {
         queue.postRunnable(() -> {
+            long userId = getUserConfig().getClientUserId();
+            metadataCache.saveIfDirty(userId);
+            int nowSec = getConnectionsManager().getCurrentTime();
+            int cachedCount = userId != 0 ? metadataCache.getCount(userId, nowSec) : 0;
             synchronized (this) {
                 if (state == State.IDLE || state == State.CANCELLED) {
                     return;
@@ -233,7 +279,18 @@ public class ChatBackupExporter extends BaseController {
                 runGeneration++;
                 cancelTimersAndRequestLocked();
                 resetInternalLocked();
+                persistentCacheCount = cachedCount;
                 state = State.CANCELLED;
+            }
+            notifyListener();
+        });
+    }
+
+    public void clearMetadataCache() {
+        queue.postRunnable(() -> {
+            metadataCache.clear();
+            synchronized (this) {
+                persistentCacheCount = 0;
             }
             notifyListener();
         });
@@ -252,10 +309,14 @@ public class ChatBackupExporter extends BaseController {
 
     public void reset() {
         queue.postRunnable(() -> {
+            long userId = getUserConfig().getClientUserId();
+            int nowSec = getConnectionsManager().getCurrentTime();
+            int cachedCount = userId != 0 ? metadataCache.getCount(userId, nowSec) : 0;
             synchronized (this) {
                 runGeneration++;
                 cancelTimersAndRequestLocked();
                 resetInternalLocked();
+                persistentCacheCount = cachedCount;
                 state = State.IDLE;
             }
             notifyListener();
@@ -278,6 +339,10 @@ public class ChatBackupExporter extends BaseController {
         metadataCursor = 0;
         metadataTotalCount = 0;
         metadataFailedCount = 0;
+        metadataCachedHitsCount = 0;
+        liveSuccessSinceFlush = 0;
+        currentLookupStartMs = 0L;
+        avgLookupStepMs = INITIAL_AVG_LOOKUP_STEP_MS;
         floodWaitUntilMs = 0L;
         pausedPreviousState = State.IDLE;
         completedDocument = null;
@@ -526,6 +591,13 @@ public class ChatBackupExporter extends BaseController {
     }
 
     private void prepareMetadataPhase(int generation) {
+        final long userId = getUserConfig().getClientUserId();
+        final int nowSec = getConnectionsManager().getCurrentTime();
+        metadataCache.ensureLoaded(userId, nowSec);
+
+        final ArrayList<Long> publicChatIdsForSqlite = new ArrayList<>();
+        final HashSet<Long> missingLinkedIds = new HashSet<>();
+
         synchronized (this) {
             if (generation != runGeneration || state == State.CANCELLED) {
                 return;
@@ -535,6 +607,7 @@ public class ChatBackupExporter extends BaseController {
             metadataCursor = 0;
             metadataTotalCount = 0;
             metadataFailedCount = 0;
+            metadataCachedHitsCount = 0;
 
             for (Long dialogIdObj : dialogArchivedMap.keySet()) {
                 long dialogId = dialogIdObj;
@@ -560,24 +633,102 @@ public class ChatBackupExporter extends BaseController {
                 // Strictly from join_request, never join_to_send
                 entry.requires_approval = chat.join_request;
 
-                // Decision 2: skip getFullChannel for public chats with !has_link
-                boolean needsLookup = entry.usernames.isEmpty() || chat.has_link;
-                if (!needsLookup) {
+                if (!entry.usernames.isEmpty()) {
+                    // Public chat: NEVER call live getFullChannel (even if chat.has_link).
+                    // Hydrate from in-memory ChatFull or local SQLite cache if available.
                     entry.metadata_status = ChatBackupSchema.METADATA_SKIPPED_PUBLIC;
-                    TLRPC.ChatFull cachedFull = getMessagesController().getChatFull(chat.id);
-                    if (cachedFull != null) {
-                        entry.has_guard_bot = cachedFull.guard_bot_id != 0;
+                    TLRPC.ChatFull memFull = getMessagesController().getChatFull(chat.id);
+                    if (memFull != null) {
+                        applyCachedPublicChatFull(entry, memFull, missingLinkedIds);
+                    } else if (chat.has_link) {
+                        publicChatIdsForSqlite.add(chat.id);
                     }
                 } else {
-                    metadataLookupIndices.add(pendingItems.size());
+                    // Private chat: reuse persistent cache if valid, else schedule live lookup.
+                    ChatBackupMetadataCache.CacheEntry cached = metadataCache.getValid(chat.id, userId, nowSec);
+                    if (cached != null) {
+                        entry.metadata_status = ChatBackupSchema.METADATA_OK;
+                        entry.invite_link = cached.invite_link;
+                        entry.has_guard_bot = cached.has_guard_bot;
+                        entry.linked_chat = copyLinkedChat(cached.linked_chat);
+                        metadataCachedHitsCount++;
+                    } else {
+                        metadataLookupIndices.add(pendingItems.size());
+                    }
                 }
-                pendingItems.add(new PendingItem(chat, entry, needsLookup));
+                pendingItems.add(new PendingItem(chat, entry));
+            }
+            metadataTotalCount = metadataLookupIndices.size();
+        }
+
+        if (publicChatIdsForSqlite.isEmpty() && missingLinkedIds.isEmpty()) {
+            finishPrepareMetadataAndStart(generation);
+            return;
+        }
+
+        // Batch-read cached ChatFull and linked Chat objects from SQLite on storageQueue (0 network RPCs)
+        getMessagesStorage().getStorageQueue().postRunnable(() -> {
+            final LongSparseArray<TLRPC.ChatFull> sqliteFulls = new LongSparseArray<>();
+            final LongSparseArray<TLRPC.Chat> sqliteChats = new LongSparseArray<>();
+            try {
+                SQLiteDatabase db = getMessagesStorage().getDatabase();
+                if (db != null) {
+                    if (!publicChatIdsForSqlite.isEmpty()) {
+                        queryChatFullsFromSqlite(db, publicChatIdsForSqlite, sqliteFulls, missingLinkedIds);
+                    }
+                    if (!missingLinkedIds.isEmpty()) {
+                        queryChatsFromSqlite(db, new ArrayList<>(missingLinkedIds), sqliteChats);
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
             }
 
-            metadataTotalCount = metadataLookupIndices.size();
+            queue.postRunnable(() -> {
+                synchronized (this) {
+                    if (generation != runGeneration || state == State.CANCELLED) {
+                        return;
+                    }
+                    for (int i = 0; i < sqliteChats.size(); i++) {
+                        TLRPC.Chat c = sqliteChats.valueAt(i);
+                        if (c != null) {
+                            chatsById.put(c.id, c);
+                        }
+                    }
+                    for (int i = 0; i < pendingItems.size(); i++) {
+                        PendingItem item = pendingItems.get(i);
+                        if (!item.entry.usernames.isEmpty()) {
+                            TLRPC.ChatFull full = sqliteFulls.get(item.chat.id);
+                            if (full != null) {
+                                applyCachedPublicChatFull(item.entry, full, null);
+                            } else if (item.entry.linked_chat != null && "unknown".equals(item.entry.linked_chat.type)) {
+                                TLRPC.Chat resolved = findChatInResponseOrCache(item.entry.linked_chat.id, null);
+                                if (resolved != null) {
+                                    item.entry.linked_chat.type = classifyChatType(resolved);
+                                    item.entry.linked_chat.title = resolved.title != null ? resolved.title : "";
+                                    item.entry.linked_chat.usernames = extractActiveUsernames(resolved);
+                                }
+                            }
+                        }
+                    }
+                }
+                finishPrepareMetadataAndStart(generation);
+            });
+        });
+    }
 
+    private void finishPrepareMetadataAndStart(int generation) {
+        synchronized (this) {
+            if (generation != runGeneration || state == State.CANCELLED) {
+                return;
+            }
             if (metadataLookupIndices.isEmpty()) {
                 finalizeCompletedLocked();
+                notifyListener();
+                return;
+            }
+            if (state == State.PAUSED) {
+                pausedPreviousState = State.FETCHING_METADATA;
                 notifyListener();
                 return;
             }
@@ -586,6 +737,109 @@ public class ChatBackupExporter extends BaseController {
         notifyListener();
         if (!isPausedOrStopped(generation)) {
             scheduleNextStep(0L);
+        }
+    }
+
+    private void applyCachedPublicChatFull(
+            ChatBackupSchema.ChatEntry entry,
+            TLRPC.ChatFull full,
+            HashSet<Long> missingLinkedIds
+    ) {
+        if (full == null) {
+            return;
+        }
+        entry.has_guard_bot = full.guard_bot_id != 0;
+        if (full.linked_chat_id != 0) {
+            TLRPC.Chat linkedChat = findChatInResponseOrCache(full.linked_chat_id, null);
+            ChatBackupSchema.LinkedChatInfo linkedInfo = new ChatBackupSchema.LinkedChatInfo();
+            linkedInfo.id = full.linked_chat_id;
+            if (linkedChat != null) {
+                linkedInfo.type = classifyChatType(linkedChat);
+                linkedInfo.title = linkedChat.title != null ? linkedChat.title : "";
+                linkedInfo.usernames = extractActiveUsernames(linkedChat);
+            } else {
+                linkedInfo.type = "unknown";
+                linkedInfo.title = "";
+                if (missingLinkedIds != null) {
+                    missingLinkedIds.add(full.linked_chat_id);
+                }
+            }
+            entry.linked_chat = linkedInfo;
+        }
+    }
+
+    private static void queryChatFullsFromSqlite(
+            SQLiteDatabase db,
+            ArrayList<Long> chatIds,
+            LongSparseArray<TLRPC.ChatFull> outFulls,
+            HashSet<Long> missingLinkedIds
+    ) {
+        for (int start = 0; start < chatIds.size(); start += SQLITE_BATCH_SIZE) {
+            int end = Math.min(chatIds.size(), start + SQLITE_BATCH_SIZE);
+            StringBuilder ids = new StringBuilder();
+            for (int i = start; i < end; i++) {
+                if (i > start) ids.append(',');
+                ids.append(chatIds.get(i));
+            }
+            SQLiteCursor cursor = null;
+            try {
+                cursor = db.queryFinalized("SELECT uid, info FROM chat_settings_v2 WHERE uid IN (" + ids + ")");
+                while (cursor.next()) {
+                    long uid = cursor.longValue(0);
+                    NativeByteBuffer data = cursor.byteBufferValue(1);
+                    if (data != null) {
+                        TLRPC.ChatFull info = TLRPC.ChatFull.TLdeserialize(data, data.readInt32(false), false);
+                        data.reuse();
+                        if (info != null) {
+                            outFulls.put(uid, info);
+                            if (info.linked_chat_id != 0 && missingLinkedIds != null) {
+                                missingLinkedIds.add(info.linked_chat_id);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                if (cursor != null) {
+                    cursor.dispose();
+                }
+            }
+        }
+    }
+
+    private static void queryChatsFromSqlite(
+            SQLiteDatabase db,
+            ArrayList<Long> chatIds,
+            LongSparseArray<TLRPC.Chat> outChats
+    ) {
+        for (int start = 0; start < chatIds.size(); start += SQLITE_BATCH_SIZE) {
+            int end = Math.min(chatIds.size(), start + SQLITE_BATCH_SIZE);
+            StringBuilder ids = new StringBuilder();
+            for (int i = start; i < end; i++) {
+                if (i > start) ids.append(',');
+                ids.append(chatIds.get(i));
+            }
+            SQLiteCursor cursor = null;
+            try {
+                cursor = db.queryFinalized("SELECT data FROM chats WHERE uid IN (" + ids + ")");
+                while (cursor.next()) {
+                    NativeByteBuffer data = cursor.byteBufferValue(0);
+                    if (data != null) {
+                        TLRPC.Chat chat = TLRPC.Chat.TLdeserialize(data, data.readInt32(false), false);
+                        data.reuse();
+                        if (chat != null) {
+                            outChats.put(chat.id, chat);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                if (cursor != null) {
+                    cursor.dispose();
+                }
+            }
         }
     }
 
@@ -601,6 +855,7 @@ public class ChatBackupExporter extends BaseController {
                 return;
             }
             item = pendingItems.get(metadataLookupIndices.get(metadataCursor));
+            currentLookupStartMs = System.currentTimeMillis();
         }
 
         final TLObject request;
@@ -630,8 +885,9 @@ public class ChatBackupExporter extends BaseController {
                     enterFloodWait(generation, floodSeconds);
                     return;
                 }
-                // Keep the chat and record why metadata lookup failed
+                // Keep the chat and record why metadata lookup failed; never cache failures.
                 synchronized (this) {
+                    updateAvgLookupStepLocked(0L);
                     item.entry.metadata_status = ChatBackupSchema.METADATA_FAILED;
                     item.entry.metadata_error = formatError(error);
                     metadataFailedCount++;
@@ -644,6 +900,7 @@ public class ChatBackupExporter extends BaseController {
                 return;
             }
 
+            long delayMs = nextMetadataDelayMs();
             if (response instanceof TLRPC.TL_messages_chatFull res) {
                 collectChatsAndUsers(res.chats, res.users);
                 applyFullChatMetadata(item.entry, res);
@@ -656,11 +913,12 @@ public class ChatBackupExporter extends BaseController {
             }
 
             synchronized (this) {
+                updateAvgLookupStepLocked(delayMs);
                 metadataCursor++;
             }
             notifyListener();
             if (!isPausedOrStopped(generation)) {
-                scheduleNextStep(nextMetadataDelayMs());
+                scheduleNextStep(delayMs);
             }
         }), REQUEST_FLAGS);
 
@@ -669,6 +927,17 @@ public class ChatBackupExporter extends BaseController {
                 activeRequestId = reqId;
             }
         }
+    }
+
+    private void updateAvgLookupStepLocked(long scheduledNextDelayMs) {
+        if (currentLookupStartMs <= 0L) {
+            return;
+        }
+        long rpcElapsedMs = Math.max(0L, System.currentTimeMillis() - currentLookupStartMs);
+        long delayPart = scheduledNextDelayMs > 0L ? scheduledNextDelayMs : (METADATA_BASE_DELAY_MS + METADATA_JITTER_MS / 2);
+        long sample = Math.max(800L, Math.min(10000L, rpcElapsedMs + delayPart));
+        avgLookupStepMs = (avgLookupStepMs * 3L + sample) / 4L;
+        currentLookupStartMs = 0L;
     }
 
     private void applyFullChatMetadata(ChatBackupSchema.ChatEntry entry, TLRPC.TL_messages_chatFull res) {
@@ -686,12 +955,14 @@ public class ChatBackupExporter extends BaseController {
         entry.has_guard_bot = full.guard_bot_id != 0;
 
         int nowSec = getConnectionsManager().getCurrentTime();
+        int inviteExpireDate = 0;
         if (full.exported_invite != null
                 && !full.exported_invite.revoked
                 && !full.exported_invite.expired
                 && (full.exported_invite.expire_date == 0 || full.exported_invite.expire_date > nowSec)
                 && !TextUtils.isEmpty(full.exported_invite.link)) {
             entry.invite_link = full.exported_invite.link;
+            inviteExpireDate = full.exported_invite.expire_date;
         }
 
         if (full.linked_chat_id != 0) {
@@ -712,6 +983,29 @@ public class ChatBackupExporter extends BaseController {
                 }
             }
             entry.linked_chat = linkedInfo;
+        }
+
+        // Only cache fully successful private-chat lookups
+        if (ChatBackupSchema.METADATA_OK.equals(entry.metadata_status)) {
+            long userId = getUserConfig().getClientUserId();
+            ChatBackupMetadataCache.CacheEntry cacheEntry = new ChatBackupMetadataCache.CacheEntry();
+            cacheEntry.chat_id = entry.id;
+            cacheEntry.fetched_at_ms = System.currentTimeMillis();
+            cacheEntry.invite_link = entry.invite_link;
+            cacheEntry.invite_expire_date = inviteExpireDate;
+            cacheEntry.has_guard_bot = entry.has_guard_bot;
+            cacheEntry.linked_chat = copyLinkedChat(entry.linked_chat);
+            metadataCache.put(userId, cacheEntry, nowSec);
+
+            int updatedCacheCount = metadataCache.getCount(userId, nowSec);
+            synchronized (this) {
+                persistentCacheCount = updatedCacheCount;
+                liveSuccessSinceFlush++;
+            }
+            if (liveSuccessSinceFlush >= CACHE_FLUSH_INTERVAL) {
+                liveSuccessSinceFlush = 0;
+                metadataCache.saveIfDirty(userId);
+            }
         }
     }
 
@@ -735,13 +1029,17 @@ public class ChatBackupExporter extends BaseController {
         if (state == State.CANCELLED) {
             return;
         }
+        long userId = getUserConfig().getClientUserId();
+        metadataCache.saveIfDirty(userId);
+        persistentCacheCount = userId != 0 ? metadataCache.getCount(userId, getConnectionsManager().getCurrentTime()) : 0;
+
         ChatBackupSchema.BackupDocument doc = new ChatBackupSchema.BackupDocument();
         doc.schema_version = ChatBackupSchema.SCHEMA_VERSION;
         doc.app = ChatBackupSchema.APP_NAME;
         doc.exported_at = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString();
 
         ChatBackupSchema.AccountMeta accountMeta = new ChatBackupSchema.AccountMeta();
-        accountMeta.user_id = getUserConfig().getClientUserId();
+        accountMeta.user_id = userId;
         accountMeta.is_premium = getUserConfig().isPremium();
         doc.account = accountMeta;
 
@@ -786,11 +1084,13 @@ public class ChatBackupExporter extends BaseController {
     }
 
     private void enterFloodWait(int generation, int waitSeconds) {
+        metadataCache.saveIfDirty(getUserConfig().getClientUserId());
         long delayMs = (Math.max(1, waitSeconds) + 2L) * 1000L;
         synchronized (this) {
             if (generation != runGeneration || state == State.CANCELLED) {
                 return;
             }
+            currentLookupStartMs = 0L;
             floodWaitUntilMs = System.currentTimeMillis() + delayMs;
             state = State.FLOOD_WAIT;
         }
@@ -886,6 +1186,18 @@ public class ChatBackupExporter extends BaseController {
         return new TLRPC.TL_inputPeerEmpty();
     }
 
+    private static ChatBackupSchema.LinkedChatInfo copyLinkedChat(ChatBackupSchema.LinkedChatInfo src) {
+        if (src == null) {
+            return null;
+        }
+        ChatBackupSchema.LinkedChatInfo copy = new ChatBackupSchema.LinkedChatInfo();
+        copy.id = src.id;
+        copy.type = src.type;
+        copy.title = src.title;
+        copy.usernames = src.usernames != null ? new ArrayList<>(src.usernames) : new ArrayList<>();
+        return copy;
+    }
+
     private static boolean isExportableChat(TLRPC.Chat chat) {
         if (chat == null) {
             return false;
@@ -978,19 +1290,41 @@ public class ChatBackupExporter extends BaseController {
     }
 
     private ExportSnapshot buildSnapshotLocked() {
-        int remainingSec = 0;
+        int remainingFloodSec = 0;
         if (state == State.FLOOD_WAIT && floodWaitUntilMs > 0L) {
-            remainingSec = (int) Math.max(1L, (floodWaitUntilMs - System.currentTimeMillis() + 999L) / 1000L);
+            remainingFloodSec = (int) Math.max(1L, (floodWaitUntilMs - System.currentTimeMillis() + 999L) / 1000L);
         } else if (state == State.PAUSED && pausedPreviousState == State.FLOOD_WAIT && floodWaitUntilMs > 0L) {
-            remainingSec = (int) Math.max(0L, (floodWaitUntilMs - System.currentTimeMillis() + 999L) / 1000L);
+            remainingFloodSec = (int) Math.max(0L, (floodWaitUntilMs - System.currentTimeMillis() + 999L) / 1000L);
         }
+
+        int remainingLookups = Math.max(0, metadataTotalCount - metadataCursor);
+        int lookupEtaSec = remainingLookups > 0
+                ? (int) Math.max(1L, Math.ceil((remainingLookups * avgLookupStepMs) / 1000.0))
+                : 0;
+
+        int etaSec = 0;
+        if (state == State.FETCHING_METADATA) {
+            etaSec = lookupEtaSec;
+        } else if (state == State.FLOOD_WAIT) {
+            etaSec = remainingFloodSec + (!pendingItems.isEmpty() ? lookupEtaSec : 0);
+        } else if (state == State.PAUSED) {
+            if (pausedPreviousState == State.FLOOD_WAIT) {
+                etaSec = remainingFloodSec + (!pendingItems.isEmpty() ? lookupEtaSec : 0);
+            } else if (pausedPreviousState == State.FETCHING_METADATA) {
+                etaSec = lookupEtaSec;
+            }
+        }
+
         return new ExportSnapshot(
                 state,
                 scannedDialogsCount,
                 metadataTotalCount,
                 metadataCursor,
                 metadataFailedCount,
-                remainingSec,
+                metadataCachedHitsCount,
+                remainingFloodSec,
+                etaSec,
+                persistentCacheCount,
                 errorMessage,
                 state == State.COMPLETED ? completedDocument : null,
                 state == State.COMPLETED ? completedJson : null,

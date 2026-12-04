@@ -42,6 +42,7 @@ public class ChatBackupActivity extends UniversalFragment implements Notificatio
     private static final int ID_CANCEL_EXPORT = 5;
     private static final int ID_SAVE_FILE = 6;
     private static final int ID_VIEW_METADATA_FAILED = 7;
+    private static final int ID_CLEAR_CACHE = 8;
 
     @Override
     protected boolean useSimpleActionBar() {
@@ -61,6 +62,7 @@ public class ChatBackupActivity extends UniversalFragment implements Notificatio
     @Override
     public boolean onFragmentCreate() {
         getNotificationCenter().addObserver(this, NotificationCenter.chatBackupExportUpdated);
+        ChatBackupController.getInstance(currentAccount).refreshMetadataCacheCount();
         return super.onFragmentCreate();
     }
 
@@ -112,6 +114,9 @@ public class ChatBackupActivity extends UniversalFragment implements Notificatio
             case CANCELLED:
             case FAILED:
                 items.add(UItem.asButton(ID_START_EXPORT, R.drawable.export_solar, getString(R.string.ChatBackupExportAction)).accent());
+                if (snapshot.persistentCacheCount > 0) {
+                    items.add(UItem.asButton(ID_CLEAR_CACHE, LocaleController.formatString(R.string.ChatBackupClearCache, snapshot.persistentCacheCount)));
+                }
                 break;
             case PAGINATING_DIALOGS:
             case FETCHING_METADATA:
@@ -126,6 +131,9 @@ public class ChatBackupActivity extends UniversalFragment implements Notificatio
             case COMPLETED:
                 items.add(UItem.asButton(ID_SAVE_FILE, R.drawable.msg_download, getString(R.string.ChatBackupSaveFile)).accent());
                 items.add(UItem.asButton(ID_START_EXPORT, R.drawable.msg_retry, getString(R.string.ChatBackupExportAgain)));
+                if (snapshot.persistentCacheCount > 0) {
+                    items.add(UItem.asButton(ID_CLEAR_CACHE, LocaleController.formatString(R.string.ChatBackupClearCache, snapshot.persistentCacheCount)));
+                }
                 break;
         }
 
@@ -155,6 +163,9 @@ public class ChatBackupActivity extends UniversalFragment implements Notificatio
             items.add(UItem.asButton(103, getString(R.string.ChatBackupSummaryInvite), String.valueOf(inviteCount)));
             items.add(UItem.asButton(104, getString(R.string.ChatBackupSummaryLinked), String.valueOf(linkedCount)));
             items.add(UItem.asButton(105, getString(R.string.ChatBackupSummaryManual), String.valueOf(manualCount)));
+            if (snapshot.metadataCachedHits > 0) {
+                items.add(UItem.asButton(106, getString(R.string.ChatBackupSummaryCached), String.valueOf(snapshot.metadataCachedHits)));
+            }
             if (doc.stats != null && doc.stats.metadata_failed > 0) {
                 items.add(UItem.asButton(
                         ID_VIEW_METADATA_FAILED,
@@ -191,6 +202,10 @@ public class ChatBackupActivity extends UniversalFragment implements Notificatio
                 break;
             case ID_VIEW_METADATA_FAILED:
                 showMetadataFailedDialog();
+                break;
+            case ID_CLEAR_CACHE:
+                ChatBackupController.getInstance(currentAccount).clearMetadataCache();
+                BulletinFactory.of(this).createSimpleBulletin(R.raw.done, getString(R.string.ChatBackupCacheCleared)).show();
                 break;
         }
     }
@@ -325,9 +340,35 @@ public class ChatBackupActivity extends UniversalFragment implements Notificatio
     }
 
     private static String formatStateDetail(ChatBackupExporter.ExportSnapshot s) {
-        if (s.totalDialogsScanned <= 0) {
-            return "";
+        ArrayList<String> parts = new ArrayList<>();
+        if (s.totalDialogsScanned > 0) {
+            parts.add(LocaleController.formatString(R.string.ChatBackupDialogsScanned, s.totalDialogsScanned));
         }
-        return LocaleController.formatString(R.string.ChatBackupDialogsScanned, s.totalDialogsScanned);
+        if (s.estimatedRemainingSeconds > 0
+                && (s.state == ChatBackupExporter.State.FETCHING_METADATA
+                || s.state == ChatBackupExporter.State.FLOOD_WAIT
+                || s.state == ChatBackupExporter.State.PAUSED)) {
+            parts.add(LocaleController.formatString(R.string.ChatBackupEtaRemaining, formatDuration(s.estimatedRemainingSeconds)));
+        }
+        if (s.metadataCachedHits > 0
+                && (s.state == ChatBackupExporter.State.FETCHING_METADATA
+                || s.state == ChatBackupExporter.State.FLOOD_WAIT
+                || s.state == ChatBackupExporter.State.PAUSED)) {
+            parts.add(LocaleController.formatString(R.string.ChatBackupCachedHits, s.metadataCachedHits));
+        }
+        return TextUtils.join(" • ", parts);
+    }
+
+    private static String formatDuration(int totalSeconds) {
+        if (totalSeconds < 60) {
+            return totalSeconds + "s";
+        }
+        int hours = totalSeconds / 3600;
+        int minutes = (totalSeconds % 3600) / 60;
+        int seconds = totalSeconds % 60;
+        if (hours > 0) {
+            return String.format(Locale.US, "%dh %dm", hours, minutes);
+        }
+        return String.format(Locale.US, "%dm %ds", minutes, seconds);
     }
 }

@@ -69,6 +69,14 @@ public class ChatBackupController extends BaseController {
         exporter.reset();
     }
 
+    public void clearMetadataCache() {
+        exporter.clearMetadataCache();
+    }
+
+    public void refreshMetadataCacheCount() {
+        exporter.refreshCacheCountAsync();
+    }
+
     /**
      * Writes a fully completed export JSON string to the SAF destination Uri.
      * Never writes partial or cancelled exports.
