@@ -10,12 +10,17 @@ import org.telegram.chaquopy.ChaquopyPipDownload
 
 plugins {
     id 'com.android.application'
-    id 'org.jetbrains.kotlin.android' version '2.3.0'
+    id 'org.jetbrains.kotlin.android'
     id 'com.google.gms.google-services'
     id 'com.google.firebase.crashlytics'
     id 'org.telegram.build-plugin'
     id 'org.telegram.build-app-plugin'
     id 'idea'
+}
+
+def enableYtMusic = (project.findProperty('ENABLE_YTMUSIC') ?: System.getenv('ENABLE_YTMUSIC') ?: 'true').toString().toBoolean()
+if (enableYtMusic) {
+    apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
 }
 
 idea {
@@ -218,6 +223,7 @@ android {
         buildConfigField 'boolean', 'DEBUG_VERSION', 'false'
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
         buildConfigField 'boolean', 'BUNDLE', 'false'
+        buildConfigField 'boolean', 'ENABLE_YTMUSIC', enableYtMusic.toString()
 
         externalNativeBuild {
             cmake {
@@ -301,6 +307,13 @@ android {
     sourceSets.plugin.assets.srcDirs += "$buildDir/generated/chaquopyRequirements"
     // Generated build.json carries the hashes of the assets packaged in this build.
     sourceSets.plugin.assets.srcDirs += "$buildDir/generated/chaquopyBuildJson"
+
+    if (enableYtMusic) {
+        sourceSets.main.java.srcDirs += 'src/ytmusic/java'
+        sourceSets.main.kotlin.srcDirs += 'src/ytmusic/kotlin'
+    } else {
+        sourceSets.main.java.srcDirs += 'src/ytmusicStub/java'
+    }
 
     namespace = 'org.telegram.messenger'
 }
@@ -627,6 +640,9 @@ dependencies {
 
     // kotlin
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    if (enableYtMusic) {
+        implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0'
+    }
     // utilities
     implementation 'org.maplibre.gl:android-sdk-opengl:13.1.0'
     // network

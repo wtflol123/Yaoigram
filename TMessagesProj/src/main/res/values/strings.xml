@@ -11685,4 +11685,16 @@
     <string name="ShowLyricsInPlayerBar">Show lyrics in player bar</string>
     <string name="PlayerLyrics">Lyrics</string>
     <string name="PlayerNoLyrics">No lyrics</string>
+    <string name="YtMusic">YouTube Music</string>
+    <string name="YtMusicSearchHint">Search songs, artists, videos</string>
+    <string name="YtMusicNoResults">No results found</string>
+    <string name="YtMusicEmptyHint">Search YouTube Music to stream</string>
+    <string name="YtMusicPlayNext">Play Next</string>
+    <string name="YtMusicAddToQueue">Add to Queue</string>
+    <string name="YtMusicStartRadio">Start Radio</string>
+    <string name="YtMusicLoadError">Failed to load results</string>
+    <string name="YtMusicStreamError">Failed to play track</string>
+    <string name="YtMusicTabAll">All</string>
+    <string name="YtMusicTabSongs">Songs</string>
+    <string name="YtMusicTabVideos">Videos</string>
 </resources>

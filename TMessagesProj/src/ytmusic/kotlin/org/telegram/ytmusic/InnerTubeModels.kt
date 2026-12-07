@@ -1,0 +1,166 @@
+package org.telegram.ytmusic
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+internal enum class YtSearchFilter(val param: String?) {
+    ALL(null),
+    SONGS("EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
+    VIDEOS("EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D"),
+}
+
+internal data class YtTrack(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    val durationSec: Int = 0,
+    val thumbnailUrl: String? = null,
+    val largeThumbnailUrl: String? = null,
+)
+
+internal data class YtSearchResult(
+    val tracks: List<YtTrack>,
+    val continuation: String? = null,
+)
+
+internal data class ResolvedStream(
+    val url: String,
+    val mimeType: String,
+    val bitrate: Int,
+    val userAgent: String,
+    val clientId: String,
+    val expiresAtMs: Long,
+    val contentLength: Long? = null,
+)
+
+internal data class YtClientProfile(
+    val id: String,
+    val clientName: String,
+    val clientVersion: String,
+    val clientId: String,
+    val userAgent: String,
+    val osName: String? = null,
+    val osVersion: String? = null,
+    val deviceMake: String? = null,
+    val deviceModel: String? = null,
+    val androidSdkVersion: String? = null,
+    val platform: String? = null,
+    val includeUserAgentInContext: Boolean = false,
+    val useMusicPlayerEndpoint: Boolean = false,
+)
+
+@Serializable
+internal data class InnerTubeContext(
+    val client: Client,
+    val request: Request = Request(),
+    val user: User = User(),
+) {
+    @Serializable
+    data class Client(
+        val clientName: String,
+        val clientVersion: String,
+        val userAgent: String? = null,
+        val osName: String? = null,
+        val osVersion: String? = null,
+        val deviceMake: String? = null,
+        val deviceModel: String? = null,
+        val androidSdkVersion: String? = null,
+        val platform: String? = null,
+        val gl: String? = null,
+        val hl: String? = null,
+        val visitorData: String? = null,
+    )
+
+    @Serializable
+    data class Request(
+        val internalExperimentFlags: List<String> = emptyList(),
+        val useSsl: Boolean = true,
+    )
+
+    @Serializable
+    data class User(
+        val lockedSafetyMode: Boolean = false,
+    )
+}
+
+@Serializable
+internal data class SearchRequestBody(
+    val context: InnerTubeContext,
+    val query: String? = null,
+    val params: String? = null,
+    val continuation: String? = null,
+)
+
+@Serializable
+internal data class NextRequestBody(
+    val context: InnerTubeContext,
+    val videoId: String? = null,
+    val playlistId: String? = null,
+    val params: String? = null,
+    val continuation: String? = null,
+    val contentCheckOk: Boolean = true,
+    val racyCheckOk: Boolean = true,
+)
+
+@Serializable
+internal data class PlayerRequestBody(
+    val context: InnerTubeContext,
+    val videoId: String,
+    val playlistId: String? = null,
+    val contentCheckOk: Boolean = true,
+    val racyCheckOk: Boolean = true,
+    val videoCheckOk: Boolean? = null,
+)
+
+@Serializable
+internal data class PlayerResponse(
+    val playabilityStatus: PlayabilityStatus? = null,
+    val streamingData: StreamingData? = null,
+    val videoDetails: VideoDetails? = null,
+) {
+    @Serializable
+    data class PlayabilityStatus(
+        val status: String = "",
+        val reason: String? = null,
+    )
+
+    @Serializable
+    data class StreamingData(
+        val formats: List<Format> = emptyList(),
+        val adaptiveFormats: List<Format> = emptyList(),
+        val expiresInSeconds: Int? = null,
+    ) {
+        @Serializable
+        data class Format(
+            val itag: Int = -1,
+            val url: String? = null,
+            val mimeType: String = "",
+            val bitrate: Int = 0,
+            val averageBitrate: Int? = null,
+            val contentLength: Long? = null,
+            val audioQuality: String? = null,
+            val approxDurationMs: String? = null,
+            val audioSampleRate: Int? = null,
+            val audioChannels: Int? = null,
+            @SerialName("signatureCipher")
+            val signatureCipher: String? = null,
+            @SerialName("signature_cipher")
+            val signatureCipherSnake: String? = null,
+            val cipher: String? = null,
+        ) {
+            val hasCipher: Boolean
+                get() = !signatureCipher.isNullOrBlank() ||
+                    !signatureCipherSnake.isNullOrBlank() ||
+                    !cipher.isNullOrBlank()
+        }
+    }
+
+    @Serializable
+    data class VideoDetails(
+        val videoId: String? = null,
+        val title: String? = null,
+        val author: String? = null,
+        val lengthSeconds: String? = null,
+    )
+}

@@ -49,6 +49,10 @@
     private static native <methods>;
 }
 
+-keepattributes *Annotation*, InnerClasses, Signature
+-keep class org.telegram.ytmusic.** { *; }
+-keepclassmembers class org.telegram.ytmusic.** { *; }
+
 # https://developers.google.com/ml-kit/known-issues#android_issues
 -keep class com.google.mlkit.nl.languageid.internal.ThickLanguageIdentifier { *; }
 -keep class com.google.mlkit.nl.languageid.internal.LanguageIdentificationJni { *; }

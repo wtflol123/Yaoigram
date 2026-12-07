@@ -40,6 +40,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.ytmusic.YtMusicHooks;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -299,7 +300,7 @@ public class AudioPlayerCell extends FrameLayout implements DownloadController.F
 
     public void didPressedButton() {
         if (buttonState == 0) {
-            if (miniButtonState == 0) {
+            if (miniButtonState == 0 && !YtMusicHooks.isYtMusicMessage(currentMessageObject)) {
                 FileLoader.getInstance(currentAccount).loadFile(currentMessageObject.getDocument(), currentMessageObject, FileLoader.PRIORITY_NORMAL, 0);
             }
             if (MediaController.getInstance().findMessageInPlaylistAndPlay(currentMessageObject)) {
@@ -392,6 +393,18 @@ public class AudioPlayerCell extends FrameLayout implements DownloadController.F
     }
 
     public void updateButtonState(boolean ifSame, boolean animated) {
+        if (YtMusicHooks.isYtMusicMessage(currentMessageObject)) {
+            DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
+            hasMiniProgress = 0;
+            miniButtonState = -1;
+            boolean playing = MediaController.getInstance().isPlayingMessage(currentMessageObject);
+            buttonState = (!playing || MediaController.getInstance().isMessagePaused()) ? 0 : 1;
+            radialProgress.setMiniIcon(getMiniIconForCurrentState(), ifSame, animated);
+            radialProgress.setProgress(1, animated);
+            radialProgress.setIcon(getIconForCurrentState(), ifSame, animated);
+            invalidate();
+            return;
+        }
         String fileName = currentMessageObject.getFileName();
         boolean fileExists;
         File cacheFile = null;

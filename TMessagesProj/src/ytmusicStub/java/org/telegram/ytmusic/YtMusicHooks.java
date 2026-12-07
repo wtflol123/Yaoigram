@@ -1,0 +1,55 @@
+package org.telegram.ytmusic;
+
+import android.net.Uri;
+
+import androidx.annotation.DrawableRes;
+import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.TransferListener;
+
+import org.telegram.messenger.MessageObject;
+import org.telegram.ui.ActionBar.BaseFragment;
+
+import java.util.List;
+
+public final class YtMusicHooks {
+
+    private YtMusicHooks() {
+    }
+
+    public static boolean isEnabled() {
+        return false;
+    }
+
+    public static boolean isYtMusicMessage(@Nullable MessageObject messageObject) {
+        return false;
+    }
+
+    @Nullable
+    public static String getArtworkUrl(@Nullable MessageObject messageObject, boolean small) {
+        return null;
+    }
+
+    @Nullable
+    public static Uri getStreamUri(@Nullable MessageObject messageObject) {
+        return null;
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    @Nullable
+    public static DataSource createStreamDataSource(@Nullable List<TransferListener> transferListeners) {
+        return null;
+    }
+
+    @Nullable
+    public static BaseFragment createFragment() {
+        return null;
+    }
+
+    @DrawableRes
+    public static int getDrawerIconRes() {
+        return 0;
+    }
+}

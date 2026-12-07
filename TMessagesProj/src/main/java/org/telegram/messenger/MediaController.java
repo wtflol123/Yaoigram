@@ -10,6 +10,8 @@ package org.telegram.messenger;
 
 import static org.telegram.ui.PhotoViewer.getTempFileAbsolutePath;
 
+import org.telegram.ytmusic.YtMusicHooks;
+
 import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -2894,7 +2896,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             currentSavedMusicList.load();
             return;
         }
-        if (loadingPlaylist || playingMessageObject == null || playingMessageObject.scheduled || DialogObject.isEncryptedDialog(playingMessageObject.getDialogId()) || playlistClassGuid == 0) {
+        if (loadingPlaylist || playingMessageObject == null || playingMessageObject.scheduled || DialogObject.isEncryptedDialog(playingMessageObject.getDialogId()) || playlistClassGuid == 0 || YtMusicHooks.isYtMusicMessage(playingMessageObject)) {
             return;
         }
         if (playlistGlobalSearchParams != null) {
@@ -3046,7 +3048,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (SharedConfig.shuffleMusic) {
                 buildShuffledPlayList();
             }
-            if (loadMusic) {
+            if (loadMusic && !YtMusicHooks.isYtMusicMessage(current)) {
                 if (playlistGlobalSearchParams == null) {
                     MediaDataController.getInstance(current.currentAccount).loadMusic(current.getDialogId(), playlistTopicId, minId, maxId);
                 } else {
@@ -3093,6 +3095,43 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             playMessageAtIndex(index);
         }
         return true;
+    }
+
+    public void addToMusicQueue(MessageObject messageObject, boolean playNext) {
+        if (messageObject == null || !messageObject.isMusic()) {
+            return;
+        }
+        if (playingMessageObject == null || !playingMessageObject.isMusic() || playlist.isEmpty() || !YtMusicHooks.isYtMusicMessage(playingMessageObject)) {
+            ArrayList<MessageObject> list = new ArrayList<>();
+            list.add(messageObject);
+            setPlaylist(list, messageObject, 0L, false, null);
+            return;
+        }
+        if (playlistMap.containsKey(messageObject.getId())) {
+            return;
+        }
+        boolean reversed = isPlaylistOrderReversed();
+        int insertIndex = playNext
+                ? (reversed ? playlist.indexOf(playingMessageObject) + 1 : Math.max(0, playlist.indexOf(playingMessageObject)))
+                : (reversed ? playlist.size() : 0);
+        insertIndex = Math.max(0, Math.min(playlist.size(), insertIndex));
+        playlist.add(insertIndex, messageObject);
+        playlistMap.put(messageObject.getId(), messageObject);
+        if (SharedConfig.shuffleMusic) {
+            int shuffledPos = shuffledPlaylist.indexOf(playingMessageObject);
+            if (shuffledPos < 0) {
+                shuffledPos = currentPlaylistNum;
+            }
+            int shuffledInsert = playNext
+                    ? (reversed ? shuffledPos + 1 : shuffledPos)
+                    : (reversed ? shuffledPlaylist.size() : 0);
+            shuffledInsert = Math.max(0, Math.min(shuffledPlaylist.size(), shuffledInsert));
+            shuffledPlaylist.add(shuffledInsert, messageObject);
+            currentPlaylistNum = shuffledPlaylist.indexOf(playingMessageObject);
+        } else {
+            currentPlaylistNum = playlist.indexOf(playingMessageObject);
+        }
+        NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, 1);
     }
 
     public void playMessageAtIndex(int index) {
@@ -3294,6 +3333,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
 
         MessageObject nextAudio = currentPlayList.get(nextIndex);
+        if (YtMusicHooks.isYtMusicMessage(nextAudio)) {
+            return;
+        }
         File file = null;
         if (!TextUtils.isEmpty(nextAudio.messageOwner.attachPath)) {
             file = new File(nextAudio.messageOwner.attachPath);
@@ -3831,18 +3873,19 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         lastSaveTime = 0;
         playMusicAgain = false;
         seekToProgressPending = 0;
+        final boolean isYtMusic = YtMusicHooks.isYtMusicMessage(messageObject);
         File file = null;
         boolean exists = false;
-        if (messageObject.messageOwner.attachPath != null && messageObject.messageOwner.attachPath.length() > 0) {
+        if (!isYtMusic && messageObject.messageOwner.attachPath != null && messageObject.messageOwner.attachPath.length() > 0) {
             file = new File(messageObject.messageOwner.attachPath);
             exists = file.exists();
             if (!exists) {
                 file = null;
             }
         }
-        final File cacheFile = file != null ? file : FileLoader.getInstance(messageObject.currentAccount).getPathToMessage(messageObject.messageOwner);
-        boolean canStream = SharedConfig.streamMedia && (messageObject.isMusic() || messageObject.isRoundVideo() || messageObject.isVideo() && messageObject.canStreamVideo()) && !messageObject.shouldEncryptPhotoOrVideo() && !DialogObject.isEncryptedDialog(messageObject.getDialogId());
-        if (cacheFile != file && !(exists = cacheFile.exists()) && !canStream) {
+        final File cacheFile = isYtMusic ? null : (file != null ? file : FileLoader.getInstance(messageObject.currentAccount).getPathToMessage(messageObject.messageOwner));
+        boolean canStream = isYtMusic || (SharedConfig.streamMedia && (messageObject.isMusic() || messageObject.isRoundVideo() || messageObject.isVideo() && messageObject.canStreamVideo()) && !messageObject.shouldEncryptPhotoOrVideo() && !DialogObject.isEncryptedDialog(messageObject.getDialogId()));
+        if (!isYtMusic && cacheFile != file && !(exists = cacheFile.exists()) && !canStream) {
             FileLoader.getInstance(messageObject.currentAccount).loadFile(messageObject.getDocument(), messageObject, FileLoader.PRIORITY_LOW, messageObject.shouldEncryptPhotoOrVideo() ? 2 : 0);
             downloadingCurrentMessage = true;
             isPaused = false;
@@ -4100,7 +4143,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         return Theme.getCurrentAudiVisualizerDrawable().getParentView() != null;
                     }
                 });
-                if (exists) {
+                if (isYtMusic) {
+                    Uri ytUri = YtMusicHooks.getStreamUri(messageObject);
+                    audioPlayer.preparePlayer(ytUri, "other");
+                    isStreamingCurrentAudio = true;
+                } else if (exists) {
                     if (!messageObject.mediaExists && cacheFile != file) {
                         AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.fileLoaded, FileLoader.getAttachFileName(messageObject.getDocument()), cacheFile));
                         if (NaConfig.INSTANCE.getEnableSaveDeletedMessages().Bool() && messageObject.isAyuDeleted()) {
@@ -4142,6 +4189,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     if (!saved) {
                         clearPlaylist();
                     }
+                } else if (isYtMusic) {
+                    audioInfo = null;
                 } else {
                     try {
                         audioInfo = AudioInfo.getAudioInfo(cacheFile);
@@ -4165,7 +4214,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     messageObject.audioProgress = seekToProgressPending = messageObject.forceSeekTo;
                     messageObject.forceSeekTo = -1;
                 }
-                if (messageObject != null && messageObject.isMusic() && messageObject.getDocument() != null && !DialogObject.isEncryptedDialog(messageObject.getDialogId())) {
+                if (!isYtMusic && messageObject != null && messageObject.isMusic() && messageObject.getDocument() != null && !DialogObject.isEncryptedDialog(messageObject.getDialogId())) {
                     if (reporter == null || reporter.currentAccount != messageObject.currentAccount) {
                         if (reporter != null) {
                             reporter.destroy();
@@ -4345,7 +4394,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         final String subtitle = playingMessageObject.getMusicAuthor();
         final TLRPC.Document document = playingMessageObject.getDocument();
 
-        if (playingMessageObject.isRoundVideo() || playingMessageObject.isVideo() || playingMessageObject.isMusic()) {
+        if (!YtMusicHooks.isYtMusicMessage(playingMessageObject) && (playingMessageObject.isRoundVideo() || playingMessageObject.isVideo() || playingMessageObject.isMusic())) {
             File file = null;
             if (playingMessageObject.attachPathExists && playingMessageObject.messageOwner != null) {
                 file = new File(playingMessageObject.messageOwner.attachPath);

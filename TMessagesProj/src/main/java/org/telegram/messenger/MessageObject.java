@@ -9,6 +9,8 @@
 package org.telegram.messenger;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+
+import org.telegram.ytmusic.YtMusicHooks;
 import static org.telegram.messenger.AndroidUtilities.find;
 import static org.telegram.messenger.AndroidUtilities.replaceTags;
 import static org.telegram.messenger.LocaleController.formatPluralSpannable;
@@ -11910,6 +11912,10 @@ public class MessageObject {
     }
 
     public String getArtworkUrl(boolean small) {
+        String ytArtwork = YtMusicHooks.getArtworkUrl(this, small);
+        if (ytArtwork != null) {
+            return ytArtwork;
+        }
         return getArtworkUrl(getDocument(), small);
     }
 
