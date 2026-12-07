@@ -94,13 +94,19 @@ internal class YtMusicShelfCell(
             horizontalList.scrollToPosition(0)
         }
         adapter.notifyDataSetChanged()
-        updateColors()
+        applyColors(notifyAdapter = false)
     }
 
     override fun updateColors() {
+        applyColors(notifyAdapter = true)
+    }
+
+    private fun applyColors(notifyAdapter: Boolean) {
         straplineView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
         titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
-        adapter.notifyDataSetChanged()
+        if (notifyAdapter) {
+            adapter.notifyDataSetChanged()
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

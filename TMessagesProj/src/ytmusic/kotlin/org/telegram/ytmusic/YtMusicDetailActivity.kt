@@ -96,6 +96,7 @@ internal class YtMusicDetailActivity private constructor(
 
     private var scope: CoroutineScope? = null
     private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
     private var radioJob: Job? = null
 
     private lateinit var rootLayout: FrameLayout
@@ -259,6 +260,8 @@ internal class YtMusicDetailActivity private constructor(
 
     private fun loadInitial(fromPullRefresh: Boolean) {
         loadJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreJob = null
         isLoadingMore = false
         if (!fromPullRefresh && rows.isEmpty()) {
             updateState(loading = true, errorMessage = null)
@@ -318,28 +321,36 @@ internal class YtMusicDetailActivity private constructor(
         if (mode != Mode.ALBUM_OR_PLAYLIST || isLoadingMore || continuationToken.isNullOrBlank()) return
         val token = continuationToken ?: return
         isLoadingMore = true
-        scope?.launch {
+        var jobRef: Job? = null
+        jobRef = scope?.launch(start = CoroutineStart.LAZY) {
             try {
                 val more = withContext(Dispatchers.IO) {
                     InnerTubeClient.browseAlbumOrPlaylist(browseId, continuation = token, isAlbumHint = isAlbumHint)
                 }
+                if (loadMoreJob !== jobRef) return@launch
                 val existing = tracks.mapTo(HashSet()) { it.videoId }
                 val newTracks = more.tracks.filter { existing.add(it.videoId) }
                 tracks.addAll(newTracks)
                 continuationToken = more.continuation
+                isLoadingMore = false
                 rebuildRows()
-                isLoadingMore = false
             } catch (e: CancellationException) {
-                isLoadingMore = false
+                if (loadMoreJob === jobRef) {
+                    isLoadingMore = false
+                }
                 throw e
             } catch (e: Exception) {
                 FileLog.e("YtMusicDetailActivity continuation failed", e)
-                isLoadingMore = false
-                BulletinFactory.of(this@YtMusicDetailActivity)
-                    .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
-                    .show()
+                if (loadMoreJob === jobRef) {
+                    isLoadingMore = false
+                    BulletinFactory.of(this@YtMusicDetailActivity)
+                        .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
+                        .show()
+                }
             }
         }
+        loadMoreJob = jobRef
+        jobRef?.start()
     }
 
     private fun rebuildRows() {
@@ -358,7 +369,7 @@ internal class YtMusicDetailActivity private constructor(
                 if (detail != null) {
                     rows.add(Row.Header)
                     if (tracks.isNotEmpty()) {
-                        rows.add(Row.SectionTitle("Top songs"))
+                        rows.add(Row.SectionTitle(detail.topSongsTitle ?: "Top songs"))
                         for (i in tracks.indices) {
                             rows.add(Row.TrackRow(tracks[i], i, i + 1 < tracks.size))
                         }

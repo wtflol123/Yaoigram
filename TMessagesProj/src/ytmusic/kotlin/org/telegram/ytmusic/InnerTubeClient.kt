@@ -1214,6 +1214,7 @@ internal object InnerTubeClient {
         val sectionContents = findPrimarySectionList(root)?.get("contents")?.asArr()
         val topSongs = mutableListOf<YtTrack>()
         val seenTrackIds = HashSet<String>()
+        var topSongsTitle: String? = null
         var topSongsBrowseId: String? = null
         val shelves = mutableListOf<YtShelf>()
 
@@ -1221,6 +1222,12 @@ internal object InnerTubeClient {
             val obj = sectionEl.asObj() ?: return@forEach
             val musicShelf = obj["musicShelfRenderer"]?.asObj()
             if (musicShelf != null) {
+                if (topSongsTitle == null) {
+                    topSongsTitle = musicShelf["title"]?.asObj()?.runsText()
+                        ?: musicShelf["header"]?.asObj()
+                            ?.get("musicCarouselShelfBasicHeaderRenderer")?.asObj()
+                            ?.get("title")?.asObj()?.runsText()
+                }
                 musicShelf["contents"]?.asArr()?.forEach { itemEl ->
                     val renderer = itemEl.asObj()?.get("musicResponsiveListItemRenderer")?.asObj()
                         ?: itemEl.asObj()
@@ -1249,6 +1256,7 @@ internal object InnerTubeClient {
             thumbnailUrl = scaleThumb(thumb, 320),
             largeThumbnailUrl = scaleThumb(thumb, 544),
             topSongs = topSongs,
+            topSongsTitle = topSongsTitle,
             topSongsBrowseId = topSongsBrowseId,
             shelves = shelves,
         )

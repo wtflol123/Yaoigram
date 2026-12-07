@@ -38,6 +38,7 @@ internal class YtPullToRefreshLayout(
 
     private var initialDownX = 0f
     private var initialDownY = 0f
+    private var hasDown = false
     private var isDragging = false
     private var currentPullPx = 0f
 
@@ -110,29 +111,37 @@ internal class YtPullToRefreshLayout(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!isEnabled || isRefreshing || canTargetScrollUp()) {
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            hasDown = false
+            isDragging = false
             return false
         }
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                initialDownX = ev.x
-                initialDownY = ev.y
-                isDragging = false
-                currentPullPx = 0f
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val dx = ev.x - initialDownX
-                val dy = ev.y - initialDownY
-                if (dy > touchSlop && dy > abs(dx) * 1.25f) {
-                    isDragging = true
-                    indicatorContainer.animate().cancel()
-                    indicatorContainer.visibility = View.VISIBLE
-                    indicatorContainer.alpha = 1f
-                    return true
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                isDragging = false
+        if (action == MotionEvent.ACTION_DOWN) {
+            hasDown = false
+            isDragging = false
+            currentPullPx = 0f
+        }
+        if (!isEnabled || isRefreshing || canTargetScrollUp()) {
+            hasDown = false
+            isDragging = false
+            return false
+        }
+        if (action == MotionEvent.ACTION_DOWN || !hasDown) {
+            initialDownX = ev.x
+            initialDownY = ev.y
+            hasDown = true
+            return false
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            val dx = ev.x - initialDownX
+            val dy = ev.y - initialDownY
+            if (dy > touchSlop && dy > abs(dx) * 1.25f) {
+                isDragging = true
+                indicatorContainer.animate().cancel()
+                indicatorContainer.visibility = View.VISIBLE
+                indicatorContainer.alpha = 1f
+                return true
             }
         }
         return false
@@ -155,6 +164,7 @@ internal class YtPullToRefreshLayout(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val shouldRefresh = ev.actionMasked == MotionEvent.ACTION_UP && currentPullPx >= triggerPullPx
+                hasDown = false
                 isDragging = false
                 currentPullPx = 0f
                 if (shouldRefresh && onRefreshListener != null) {
