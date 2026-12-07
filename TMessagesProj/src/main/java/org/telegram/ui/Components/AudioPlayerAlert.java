@@ -9,6 +9,8 @@
 package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+
+import org.telegram.ytmusic.YtMusicHooks;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
@@ -1475,6 +1477,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             } else {
                 actionBar.setTitle(formatString(R.string.ProfilePlaylistTitle, DialogObject.getShortName(savedMusicList.dialogId)));
             }
+        } else if (YtMusicHooks.isYtMusicMessage(messageObject)) {
+            actionBar.setTitle(LocaleController.getString(R.string.YtMusic));
         } else if (messageObject != null && !MediaController.getInstance().currentPlaylistIsGlobalSearch()) {
             long did = messageObject.getDialogId();
             if (DialogObject.isEncryptedDialog(did)) {
@@ -2365,6 +2369,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     }
 
     private void checkIfMusicDownloaded(MessageObject messageObject) {
+        if (YtMusicHooks.isYtMusicMessage(messageObject)) {
+            DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
+            progressView.setVisibility(View.INVISIBLE);
+            seekBarView.setVisibility(View.VISIBLE);
+            playButton.setEnabled(true);
+            return;
+        }
         File cacheFile = null;
         if (messageObject.messageOwner.attachPath != null && messageObject.messageOwner.attachPath.length() > 0) {
             cacheFile = new File(messageObject.messageOwner.attachPath);
@@ -2411,6 +2422,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             final long dialogId = messageObject.getDialogId();
             final long docId = messageObject.getDocument() != null ? messageObject.getDocument().id : 0L;
             final boolean noforwards = (
+                YtMusicHooks.isYtMusicMessage(messageObject) ||
                 dialogId < 0 && MessagesController.getInstance(currentAccount).isPeerNoForwards(dialogId) ||
                 MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) ||
                 messageObject.messageOwner.noforwards
@@ -3015,7 +3027,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             o.dismiss();
             onSubItemClick(2);
         });
-        o.addIf(messageObject.getId() > 0, R.drawable.msg_message, getString(R.string.ShowInChat), () -> {
+        o.addIf(messageObject.getId() > 0 && !YtMusicHooks.isYtMusicMessage(messageObject), R.drawable.msg_message, getString(R.string.ShowInChat), () -> {
             o.dismiss();
             onSubItemClick(4);
         });
@@ -3116,7 +3128,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 o.dismiss();
                 share(messageObject);
             });
-            o.addIf(messageObject.getId() > 0, R.drawable.msg_view_file, getString(R.string.ShowInChat), () -> {
+            o.addIf(messageObject.getId() > 0 && !YtMusicHooks.isYtMusicMessage(messageObject), R.drawable.msg_view_file, getString(R.string.ShowInChat), () -> {
                 if (UserConfig.selectedAccount != currentAccount) {
                     parentActivity.switchToAccount(currentAccount, true);
                 }

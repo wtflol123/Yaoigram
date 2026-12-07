@@ -2,6 +2,7 @@ package xyz.nextalone.nagram.helper
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.R
 import org.telegram.ui.Adapters.DrawerLayoutAdapter
 import xyz.nextalone.nagram.NaConfig
@@ -39,27 +40,30 @@ object DrawerMenuHelper {
 
     /** Every configurable row, in canonical (stock) order. Dividers are not entries. */
     @JvmStatic
-    val entries: List<Entry> = listOf(
-        Entry(DrawerLayoutAdapter.nkbtnGhostMode, R.string.GhostMode, R.drawable.ayu_ghost),
-        Entry(ID_MY_PROFILE, R.string.MyProfile, R.drawable.left_status_profile),
-        Entry(ID_EMOJI_STATUS, R.string.SetEmojiStatus, R.drawable.msg_status_set),
-        Entry(DrawerLayoutAdapter.nkbtnArchivedChats, R.string.ArchivedChats, R.drawable.msg_archive),
-        Entry(ID_NEW_GROUP, R.string.NewGroup, R.drawable.msg_groups),
-        Entry(ID_NEW_CHANNEL, R.string.NewChannel, R.drawable.msg_channel),
-        Entry(ID_CONTACTS, R.string.Contacts, R.drawable.msg_contacts),
-        Entry(ID_CALLS, R.string.Calls, R.drawable.msg_calls),
-        Entry(DrawerLayoutAdapter.nkbtnRecentChats, R.string.RecentChats, R.drawable.msg_recent),
-        Entry(ID_SAVED, R.string.SavedMessages, R.drawable.msg_saved),
-        Entry(DrawerLayoutAdapter.nkbtnBookmarks, R.string.BookmarksManager, R.drawable.msg_fave),
-        Entry(ID_SETTINGS, R.string.Settings, R.drawable.msg_settings_old),
-        Entry(DrawerLayoutAdapter.nkbtnSettings, R.string.NekoSettings, R.drawable.nagramx_outline),
-        Entry(DrawerLayoutAdapter.nkbtnBrowser, R.string.InappBrowser, R.drawable.web_browser),
-        Entry(DrawerLayoutAdapter.nkbtnQrLogin, R.string.ImportLogin, R.drawable.msg_qrcode),
-        Entry(DrawerLayoutAdapter.nkbtnSessions, R.string.Devices, R.drawable.msg2_devices),
-        Entry(DrawerLayoutAdapter.nkbtnMainTabsCustomize, R.string.MainTabsCustomize, R.drawable.tabs_reorder),
-        Entry(DrawerLayoutAdapter.nkbtnFeed, R.string.Feed, R.drawable.ic_feed),
-        Entry(DrawerLayoutAdapter.nkbtnRestartApp, R.string.RestartApp, R.drawable.msg_retry)
-    )
+    val entries: List<Entry> = buildList {
+        add(Entry(DrawerLayoutAdapter.nkbtnGhostMode, R.string.GhostMode, R.drawable.ayu_ghost))
+        add(Entry(ID_MY_PROFILE, R.string.MyProfile, R.drawable.left_status_profile))
+        add(Entry(ID_EMOJI_STATUS, R.string.SetEmojiStatus, R.drawable.msg_status_set))
+        add(Entry(DrawerLayoutAdapter.nkbtnArchivedChats, R.string.ArchivedChats, R.drawable.msg_archive))
+        add(Entry(ID_NEW_GROUP, R.string.NewGroup, R.drawable.msg_groups))
+        add(Entry(ID_NEW_CHANNEL, R.string.NewChannel, R.drawable.msg_channel))
+        add(Entry(ID_CONTACTS, R.string.Contacts, R.drawable.msg_contacts))
+        add(Entry(ID_CALLS, R.string.Calls, R.drawable.msg_calls))
+        add(Entry(DrawerLayoutAdapter.nkbtnRecentChats, R.string.RecentChats, R.drawable.msg_recent))
+        add(Entry(ID_SAVED, R.string.SavedMessages, R.drawable.msg_saved))
+        add(Entry(DrawerLayoutAdapter.nkbtnBookmarks, R.string.BookmarksManager, R.drawable.msg_fave))
+        add(Entry(ID_SETTINGS, R.string.Settings, R.drawable.msg_settings_old))
+        add(Entry(DrawerLayoutAdapter.nkbtnSettings, R.string.NekoSettings, R.drawable.nagramx_outline))
+        add(Entry(DrawerLayoutAdapter.nkbtnBrowser, R.string.InappBrowser, R.drawable.web_browser))
+        add(Entry(DrawerLayoutAdapter.nkbtnQrLogin, R.string.ImportLogin, R.drawable.msg_qrcode))
+        add(Entry(DrawerLayoutAdapter.nkbtnSessions, R.string.Devices, R.drawable.msg2_devices))
+        add(Entry(DrawerLayoutAdapter.nkbtnMainTabsCustomize, R.string.MainTabsCustomize, R.drawable.tabs_reorder))
+        add(Entry(DrawerLayoutAdapter.nkbtnFeed, R.string.Feed, R.drawable.ic_feed))
+        if (BuildConfig.ENABLE_YTMUSIC) {
+            add(Entry(DrawerLayoutAdapter.nkbtnYtMusic, R.string.YtMusic, R.drawable.search_music))
+        }
+        add(Entry(DrawerLayoutAdapter.nkbtnRestartApp, R.string.RestartApp, R.drawable.msg_retry))
+    }
 
     @JvmStatic
     fun entryFor(id: Int): Entry? = entries.firstOrNull { it.id == id }
@@ -69,12 +73,23 @@ object DrawerMenuHelper {
 
     /** Stock layout: what a fresh install shows, dividers included. */
     @JvmStatic
-    fun defaultLayout(): MutableList<Int> = mutableListOf(
-        DrawerLayoutAdapter.nkbtnGhostMode, DIVIDER,
-        ID_MY_PROFILE, ID_EMOJI_STATUS, ID_NEW_GROUP, ID_CONTACTS, ID_CALLS,
-        DrawerLayoutAdapter.nkbtnRecentChats, ID_SAVED, ID_SETTINGS, DIVIDER,
-        DrawerLayoutAdapter.nkbtnSettings
-    )
+    fun defaultLayout(): MutableList<Int> = buildList {
+        add(DrawerLayoutAdapter.nkbtnGhostMode)
+        add(DIVIDER)
+        add(ID_MY_PROFILE)
+        add(ID_EMOJI_STATUS)
+        add(ID_NEW_GROUP)
+        add(ID_CONTACTS)
+        add(ID_CALLS)
+        add(DrawerLayoutAdapter.nkbtnRecentChats)
+        add(ID_SAVED)
+        if (BuildConfig.ENABLE_YTMUSIC) {
+            add(DrawerLayoutAdapter.nkbtnYtMusic)
+        }
+        add(ID_SETTINGS)
+        add(DIVIDER)
+        add(DrawerLayoutAdapter.nkbtnSettings)
+    }.toMutableList()
 
     @JvmStatic
     fun defaultHidden(): MutableList<Int> = mutableListOf(
