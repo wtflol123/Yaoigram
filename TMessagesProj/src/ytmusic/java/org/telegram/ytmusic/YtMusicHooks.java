@@ -83,20 +83,30 @@ public final class YtMusicHooks {
         while (cur != null && depth < 8) {
             if (cur instanceof HttpDataSource.InvalidResponseCodeException) {
                 int code = ((HttpDataSource.InvalidResponseCodeException) cur).responseCode;
-                if (code == 403 || code == 410 || code >= 500) {
+                return code == 403 || code == 410 || code >= 500;
+            }
+            if (cur instanceof PlaybackException) {
+                int code = ((PlaybackException) cur).errorCode;
+                if (code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                        || code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                        || code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                        || code == PlaybackException.ERROR_CODE_IO_UNSPECIFIED) {
                     return true;
                 }
             }
             if (cur instanceof IOException || cur instanceof PlaybackException) {
                 String msg = cur.getMessage();
-                if (msg != null && (msg.contains("403") || msg.contains("410") || msg.contains("HTTP") || msg.contains("expired") || msg.contains("Stream") || msg.contains("EOF"))) {
+                if (msg != null && (msg.contains("403")
+                        || msg.contains("410")
+                        || msg.contains("expired")
+                        || msg.contains("EOF"))) {
                     return true;
                 }
             }
             cur = cur.getCause();
             depth++;
         }
-        return error instanceof IOException || error instanceof PlaybackException;
+        return false;
     }
 
     @Nullable

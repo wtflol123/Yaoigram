@@ -19,6 +19,7 @@ internal object YtMusicAutoplayManager {
     private var seedVideoId: String? = null
     private var continuationToken: String? = null
     private var exhaustedForSeed: String? = null
+    private var suppressAutoplay = false
 
     @JvmStatic
     fun onPlaylistReset() {
@@ -40,6 +41,16 @@ internal object YtMusicAutoplayManager {
         exhaustedForSeed = if (continuation.isNullOrBlank()) videoId else null
     }
 
+    fun runWithRadioSeed(videoId: String, continuation: String?, block: () -> Unit) {
+        suppressAutoplay = true
+        try {
+            block()
+        } finally {
+            suppressAutoplay = false
+            seedRadioSession(videoId, continuation)
+        }
+    }
+
     @JvmStatic
     fun onTrackPlaying(
         current: MessageObject?,
@@ -47,7 +58,7 @@ internal object YtMusicAutoplayManager {
         currentIndex: Int,
         reversed: Boolean,
     ) {
-        if (!YtMusicSettings.isAutoplayEnabled()) return
+        if (suppressAutoplay || !YtMusicSettings.isAutoplayEnabled()) return
         val currentTrack = YtMusicMessageFactory.getTrack(current) ?: return
         if (queue.isNullOrEmpty() || currentIndex !in queue.indices) return
 
