@@ -213,7 +213,7 @@ internal class YtMusicDetailActivity private constructor(
         }
         applyRetryButtonTheme()
         stateLayout.addView(retryButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
-        rootLayout.addView(stateLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        rootLayout.addView(stateLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
 
         progressView = RadialProgressView(context).apply {
             setSize(dp(32f))
@@ -228,7 +228,7 @@ internal class YtMusicDetailActivity private constructor(
                 updateListTopMargin()
             }
         }.also { ctxView ->
-            rootLayout.addView(ctxView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38f, Gravity.TOP))
+            rootLayout.addView(ctxView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38, Gravity.TOP))
         }
 
         loadInitial(fromPullRefresh = false)
