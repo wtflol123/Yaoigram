@@ -3838,6 +3838,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 actionBar.setAlpha(1.0f);
                 actionBar.setTranslationY(0);
             }
+            if (actionBarBackground != null) {
+                actionBarBackground.setAlpha(1.0f);
+            }
             if (actionBarShadow != null) {
                 actionBarShadow.setAlpha(1.0f);
                 actionBarShadow.setTranslationY(0);
@@ -3857,6 +3860,22 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 }
             }
             updateLayout();
+            if (!isProfilePlaylist && (playlist.size() <= 1 || actionBar == null || actionBar.getTag() == null)) {
+                if (actionBarAnimation != null) {
+                    actionBarAnimation.cancel();
+                    actionBarAnimation = null;
+                }
+                if (actionBar != null) {
+                    actionBar.setTag(null);
+                    actionBar.setAlpha(0.0f);
+                }
+                if (actionBarBackground != null) {
+                    actionBarBackground.setAlpha(0.0f);
+                }
+                if (actionBarShadow != null) {
+                    actionBarShadow.setAlpha(0.0f);
+                }
+            }
         }
         updateEmptyView();
         containerView.invalidate();
