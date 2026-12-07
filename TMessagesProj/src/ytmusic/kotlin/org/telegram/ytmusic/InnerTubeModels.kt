@@ -110,6 +110,7 @@ internal data class YtArtistDetail(
     val thumbnailUrl: String? = null,
     val largeThumbnailUrl: String? = null,
     val topSongs: List<YtTrack>,
+    val topSongsTitle: String? = null,
     val topSongsBrowseId: String? = null,
     val shelves: List<YtShelf>,
 )
