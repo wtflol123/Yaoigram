@@ -63,7 +63,7 @@ internal class YtPullToRefreshLayout(
 
     fun setContentView(view: View) {
         targetView = view
-        addView(view, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        addView(view, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
         if (indicatorContainer.parent == null) {
             addView(
                 indicatorContainer,

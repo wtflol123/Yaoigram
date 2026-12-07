@@ -206,7 +206,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         homePullRefreshLayout.setContentView(homeListView)
         contentContainer.addView(
             homePullRefreshLayout,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT),
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()),
         )
 
         searchListView = RecyclerListView(context).apply {
@@ -236,7 +236,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         }
         contentContainer.addView(
             searchListView,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT),
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()),
         )
 
         stateLayout = LinearLayout(context).apply {
@@ -270,7 +270,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         stateLayout.addView(retryButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
         contentContainer.addView(
             stateLayout,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT),
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()),
         )
 
         progressView = RadialProgressView(context).apply {
