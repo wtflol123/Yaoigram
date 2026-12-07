@@ -10,6 +10,7 @@ package org.telegram.messenger;
 
 import static org.telegram.ui.PhotoViewer.getTempFileAbsolutePath;
 
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ytmusic.YtMusicHooks;
 
 import android.Manifest;
@@ -1180,6 +1181,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private int playlistClassGuid;
     private long playlistTopicId;
     private int[] playlistMaxId = new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE};
+    private int ytRetryMessageId;
+    private int ytRetryCount;
+    private int ytConsecutiveFailures;
 
     private Runnable setLoadingRunnable = new Runnable() {
         @Override
@@ -1823,6 +1827,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         voiceMessagesPlaylist = null;
         voiceMessagesPlaylistMap = null;
         clearPlaylist();
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
         cancelVideoConvert(null);
     }
 
@@ -3019,6 +3027,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         playlistMergeDialogId = mergeDialogId;
         playMusicAgain = !playlist.isEmpty();
         clearPlaylist();
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
         playlistGlobalSearchParams = params;
         playlistTopicId = topicId;
         boolean isSecretChat = !messageObjects.isEmpty() && DialogObject.isEncryptedDialog(messageObjects.get(0).getDialogId());
@@ -3040,6 +3052,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         currentPlaylistNum = playlist.indexOf(current);
         if (currentPlaylistNum == -1) {
             clearPlaylist();
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
             currentPlaylistNum = playlist.size();
             playlist.add(current);
             playlistMap.put(current.getId(), current);
@@ -3132,6 +3148,90 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             currentPlaylistNum = playlist.indexOf(playingMessageObject);
         }
         NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, 1);
+    }
+
+    public void appendYtMusicAutoplayTracks(ArrayList<MessageObject> tracks) {
+        if (tracks == null || tracks.isEmpty() || playingMessageObject == null || !YtMusicHooks.isYtMusicMessage(playingMessageObject)) {
+            return;
+        }
+        boolean reversed = isPlaylistOrderReversed();
+        boolean added = false;
+        for (int i = 0; i < tracks.size(); i++) {
+            MessageObject item = tracks.get(i);
+            if (item == null || !item.isMusic() || playlistMap.containsKey(item.getId())) {
+                continue;
+            }
+            if (reversed) {
+                playlist.add(item);
+            } else {
+                playlist.add(0, item);
+            }
+            playlistMap.put(item.getId(), item);
+            if (SharedConfig.shuffleMusic) {
+                if (reversed) {
+                    shuffledPlaylist.add(item);
+                } else {
+                    shuffledPlaylist.add(0, item);
+                }
+            }
+            added = true;
+        }
+        if (!added) {
+            return;
+        }
+        ArrayList<MessageObject> active = SharedConfig.shuffleMusic ? shuffledPlaylist : playlist;
+        int idx = active.indexOf(playingMessageObject);
+        if (idx >= 0) {
+            currentPlaylistNum = idx;
+        }
+        NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(NotificationCenter.moreMusicDidLoad, 1);
+    }
+
+    private void handleYtMusicPlaybackError(MessageObject messageObject, Exception e) {
+        if (messageObject == null || playingMessageObject != messageObject) {
+            return;
+        }
+        int msgId = messageObject.getId();
+        if (ytRetryMessageId != msgId) {
+            ytRetryMessageId = msgId;
+            ytRetryCount = 0;
+        }
+        if (ytRetryCount == 0 && YtMusicHooks.isRetryableStreamError(e)) {
+            ytRetryCount = 1;
+            float resumeProgress = messageObject.audioProgress;
+            if (audioPlayer != null) {
+                long pos = audioPlayer.getCurrentPosition();
+                long dur = audioPlayer.getDuration();
+                if (pos > 0 && dur > 0) {
+                    resumeProgress = Math.max(0f, Math.min(0.999f, (float) pos / (float) dur));
+                }
+            }
+            YtMusicHooks.invalidateStream(messageObject);
+            if (resumeProgress > 0f && resumeProgress < 0.999f) {
+                messageObject.forceSeekTo = resumeProgress;
+            }
+            playMusicAgain = true;
+            playMessage(messageObject);
+            return;
+        }
+
+        ytRetryCount = 0;
+        ytConsecutiveFailures++;
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                BulletinFactory.global().createErrorBulletin(LocaleController.getString(R.string.YtMusicStreamError)).show();
+            } catch (Throwable ignored) {
+            }
+        });
+
+        ArrayList<MessageObject> activeList = SharedConfig.shuffleMusic ? shuffledPlaylist : playlist;
+        int maxSkips = Math.min(activeList.size(), 5);
+        if (activeList.size() > 1 && ytConsecutiveFailures < maxSkips) {
+            playNextMessageWithoutOrder(false);
+        } else {
+            ytConsecutiveFailures = 0;
+            cleanupPlayer(true, true);
+        }
     }
 
     public void playMessageAtIndex(int index) {
@@ -3589,6 +3689,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         boolean destroyAtEnd = true;
         int[] playCount = null;
         clearPlaylist();
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
         videoPlayer = player;
         playingMessageObject = messageObject;
         int tag = ++playerNum;
@@ -3874,6 +3978,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         playMusicAgain = false;
         seekToProgressPending = 0;
         final boolean isYtMusic = YtMusicHooks.isYtMusicMessage(messageObject);
+        if (isYtMusic) {
+            ArrayList<MessageObject> activeList = SharedConfig.shuffleMusic ? shuffledPlaylist : playlist;
+            YtMusicHooks.onTrackPlaying(messageObject, activeList, currentPlaylistNum, isPlaylistOrderReversed());
+        }
         File file = null;
         boolean exists = false;
         if (!isYtMusic && messageObject.messageOwner.attachPath != null && messageObject.messageOwner.attachPath.length() > 0) {
@@ -3929,6 +4037,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             int[] playCount = isVideo && messageObject.getDuration() <= 30 ? new int[]{1} : null;
             if (!saved) {
                 clearPlaylist();
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
             }
             videoPlayer = new VideoPlayer();
             videoPlayer.setLooping(silent);
@@ -4094,6 +4206,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         if (tag != playerNum) {
                             return;
                         }
+                        if (playbackState == ExoPlayer.STATE_READY && isYtMusic) {
+                            ytConsecutiveFailures = 0;
+                            if (ytRetryMessageId == messageObject.getId()) {
+                                ytRetryCount = 0;
+                            }
+                        }
                         if (playbackState == ExoPlayer.STATE_ENDED || (playbackState == ExoPlayer.STATE_IDLE || playbackState == ExoPlayer.STATE_BUFFERING) && playWhenReady && messageObject.audioProgress >= 0.999f) {
                             messageObject.audioProgress = 1f;
                             NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingProgressDidChanged, messageObject.getId(), 0);
@@ -4120,7 +4238,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
                     @Override
                     public void onError(VideoPlayer player, Exception e) {
-
+                        if (tag != playerNum || !isYtMusic) {
+                            return;
+                        }
+                        FileLog.e("YtMusic audioPlayer error", e);
+                        handleYtMusicPlaybackError(messageObject, e);
                     }
 
                     @Override
@@ -4188,6 +4310,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     audioInfo = null;
                     if (!saved) {
                         clearPlaylist();
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
                     }
                 } else if (isYtMusic) {
                     audioInfo = null;
@@ -4508,6 +4634,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     currentPlaylistNum = playlist.indexOf(playingMessageObject);
                     if (currentPlaylistNum == -1) {
                         clearPlaylist();
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
                         cleanupPlayer(true, true);
                     }
                 }

@@ -120,6 +120,11 @@ internal data class YtSearchResult(
     val continuation: String? = null,
 )
 
+internal data class YtRadioPage(
+    val tracks: List<YtTrack>,
+    val continuation: String? = null,
+)
+
 internal data class ResolvedStream(
     val url: String,
     val mimeType: String,

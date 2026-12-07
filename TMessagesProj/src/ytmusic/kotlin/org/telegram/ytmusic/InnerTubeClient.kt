@@ -167,6 +167,10 @@ internal object InnerTubeClient {
         streamCache.remove(videoId)
     }
 
+    fun clearStreamCache() {
+        streamCache.clear()
+    }
+
     fun directClientCount(): Int = DIRECT_STREAM_CLIENTS.size
 
     fun getCachedHomeFeed(): YtHomeFeed? {
@@ -371,26 +375,33 @@ internal object InnerTubeClient {
     }
 
     fun fetchRadioQueue(videoId: String, maxTracks: Int = 25): List<YtTrack> {
+        return fetchRadioQueuePage(videoId = videoId, continuation = null).tracks.take(maxTracks)
+    }
+
+    fun fetchRadioQueuePage(videoId: String? = null, continuation: String? = null): YtRadioPage {
         val visitorData = ensureVisitorData()
         val body = NextRequestBody(
             context = buildContext(WEB_REMIX, visitorData),
-            videoId = videoId,
-            playlistId = "RDAMVM$videoId",
+            videoId = if (continuation == null) videoId else null,
+            playlistId = if (continuation == null && !videoId.isNullOrBlank()) "RDAMVM$videoId" else null,
+            continuation = continuation,
             contentCheckOk = true,
             racyCheckOk = true,
         )
-        val url = "$API_BASE_MUSIC/next".toHttpUrl().newBuilder()
+        val urlBuilder = "$API_BASE_MUSIC/next".toHttpUrl().newBuilder()
             .addQueryParameter("prettyPrint", "false")
-            .build()
-            .toString()
+        if (!continuation.isNullOrBlank()) {
+            urlBuilder.addQueryParameter("continuation", continuation)
+            urlBuilder.addQueryParameter("ctoken", continuation)
+        }
         val responseText = executePost(
-            url = url,
+            url = urlBuilder.build().toString(),
             client = WEB_REMIX,
             visitorData = visitorData,
             jsonBody = json.encodeToString(body),
         )
         val root = json.parseToJsonElement(responseText).jsonObject
-        return parseRadioQueue(root).take(maxTracks)
+        return parseRadioQueuePage(root)
     }
 
     fun resolveStream(
@@ -476,12 +487,35 @@ internal object InnerTubeClient {
         } else {
             streamingData.formats.filter { !it.hasCipher && !it.url.isNullOrBlank() }
         }
-        return candidates.maxWithOrNull(
-            compareBy<PlayerResponse.StreamingData.Format>(
-                { if (it.mimeType.contains("mp4a", ignoreCase = true) || it.mimeType.contains("opus", ignoreCase = true)) 1 else 0 },
-                { it.averageBitrate ?: it.bitrate },
-            ),
-        )
+        if (candidates.isEmpty()) return null
+
+        val codecScore: (PlayerResponse.StreamingData.Format) -> Int = {
+            if (it.mimeType.contains("mp4a", ignoreCase = true) || it.mimeType.contains("opus", ignoreCase = true)) 1 else 0
+        }
+        val bitrateOf: (PlayerResponse.StreamingData.Format) -> Int = {
+            (it.averageBitrate ?: it.bitrate).coerceAtLeast(0)
+        }
+
+        return when (YtMusicSettings.getAudioQuality()) {
+            YtAudioQuality.LOW -> candidates.minWithOrNull(
+                compareBy<PlayerResponse.StreamingData.Format>({ bitrateOf(it) }, { -codecScore(it) }),
+            )
+            YtAudioQuality.MEDIUM -> {
+                val mediumPool = candidates.filter { bitrateOf(it) in 1..160_000 }
+                if (mediumPool.isNotEmpty()) {
+                    mediumPool.maxWithOrNull(
+                        compareBy<PlayerResponse.StreamingData.Format>({ codecScore(it) }, { bitrateOf(it) }),
+                    )
+                } else {
+                    candidates.minWithOrNull(
+                        compareBy<PlayerResponse.StreamingData.Format>({ bitrateOf(it) }, { -codecScore(it) }),
+                    )
+                }
+            }
+            YtAudioQuality.HIGH, YtAudioQuality.AUTO -> candidates.maxWithOrNull(
+                compareBy<PlayerResponse.StreamingData.Format>({ codecScore(it) }, { bitrateOf(it) }),
+            )
+        }
     }
 
     private fun ensureVisitorData(): String? {
@@ -804,8 +838,8 @@ internal object InnerTubeClient {
         )
     }
 
-    private fun parseRadioQueue(root: JsonObject): List<YtTrack> {
-        val contents = root["contents"]?.asObj()
+    private fun parseRadioQueuePage(root: JsonObject): YtRadioPage {
+        val panel = root["contents"]?.asObj()
             ?.get("singleColumnMusicWatchNextResultsRenderer")?.asObj()
             ?.get("tabbedRenderer")?.asObj()
             ?.get("watchNextTabbedResultsRenderer")?.asObj()
@@ -815,12 +849,17 @@ internal object InnerTubeClient {
             ?.get("musicQueueRenderer")?.asObj()
             ?.get("content")?.asObj()
             ?.get("playlistPanelRenderer")?.asObj()
-            ?.get("contents")?.asArr()
-            ?: return emptyList()
+            ?: root["continuationContents"]?.asObj()
+                ?.get("playlistPanelContinuation")?.asObj()
 
-        val result = ArrayList<YtTrack>(contents.size)
+        val rawItems = mutableListOf<JsonElement>()
+        panel?.get("contents")?.asArr()?.let { rawItems.addAll(it) }
+        collectContinuationItems(root, "onResponseReceivedActions", rawItems)
+        collectContinuationItems(root, "onResponseReceivedCommands", rawItems)
+
+        val result = ArrayList<YtTrack>(rawItems.size)
         val seen = HashSet<String>()
-        for (el in contents) {
+        for (el in rawItems) {
             val obj = el.asObj() ?: continue
             val renderer = obj["playlistPanelVideoRenderer"]?.asObj()
                 ?: obj["playlistPanelVideoWrapperRenderer"]?.asObj()
@@ -849,7 +888,8 @@ internal object InnerTubeClient {
                 ),
             )
         }
-        return result
+        val nextToken = extractShelfContinuationToken(panel) ?: extractContinuationItemToken(rawItems)
+        return YtRadioPage(tracks = result, continuation = nextToken)
     }
 
     private data class ParsedMeta(

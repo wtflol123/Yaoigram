@@ -171,6 +171,27 @@ internal class YtMusicDetailActivity private constructor(
                     }
                 }
             }
+            setOnItemLongClickListener { view, position ->
+                val row = rows.getOrNull(position)
+                if (row is Row.TrackRow) {
+                    YtMusicPlayback.showTrackMenu(
+                        fragment = this@YtMusicDetailActivity,
+                        anchor = view,
+                        scope = scope,
+                        queue = tracks,
+                        position = row.trackIndex,
+                        currentAccount = currentAccount,
+                        onRadioJobStarted = {
+                            radioJob?.cancel()
+                            radioJob = it
+                        },
+                        onPlaybackChanged = { onPlaybackUpdated() },
+                    )
+                    true
+                } else {
+                    false
+                }
+            }
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (dy <= 0 || isLoadingMore || continuationToken.isNullOrBlank()) return

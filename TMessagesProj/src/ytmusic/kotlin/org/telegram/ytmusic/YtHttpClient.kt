@@ -86,6 +86,7 @@ internal object YtHttpClient : NotificationCenter.NotificationCenterDelegate {
                 cachedClient = null
                 cachedSnapshot = null
             }
+            sharedPool.evictAll()
             for (listener in proxyListeners) {
                 listener.run()
             }
