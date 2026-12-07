@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -65,6 +66,8 @@ internal class YtMusicDetailActivity private constructor(
     }
 
     companion object {
+        private const val ARG_TITLE = "yt_detail_title"
+
         fun forAlbumOrPlaylist(
             browseId: String,
             title: String,
@@ -78,7 +81,11 @@ internal class YtMusicDetailActivity private constructor(
             initialSubtitle = subtitle,
             initialThumbnailUrl = thumbnailUrl,
             isAlbumHint = isAlbum,
-        )
+        ).apply {
+            arguments = Bundle().apply {
+                putString(ARG_TITLE, title)
+            }
+        }
 
         fun forArtist(
             browseId: String,
@@ -91,7 +98,11 @@ internal class YtMusicDetailActivity private constructor(
             initialSubtitle = null,
             initialThumbnailUrl = thumbnailUrl,
             isAlbumHint = false,
-        )
+        ).apply {
+            arguments = Bundle().apply {
+                putString(ARG_TITLE, name)
+            }
+        }
     }
 
     private var scope: CoroutineScope? = null
@@ -135,9 +146,10 @@ internal class YtMusicDetailActivity private constructor(
     }
 
     override fun createView(context: Context): View {
+        val argTitle = arguments?.getString(ARG_TITLE)?.takeIf { it.isNotBlank() } ?: initialTitle
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
-        actionBar.setTitle(initialTitle)
-        actionBar.setAllowOverlayTitle(true)
+        actionBar.setAllowOverlayTitle(false)
+        actionBar.setTitle(argTitle)
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
             override fun onItemClick(id: Int) {
                 if (id == -1) {
@@ -297,7 +309,10 @@ internal class YtMusicDetailActivity private constructor(
                         }
                         if (loadJob !== jobRef) return@launch
                         albumDetail = detail
-                        actionBar.setTitle(detail.title)
+                        val newTitle = detail.title.takeIf { it.isNotBlank() }
+                        if (newTitle != null && newTitle != actionBar.title) {
+                            actionBar.setTitle(newTitle)
+                        }
                         tracks.clear()
                         tracks.addAll(detail.tracks)
                         continuationToken = detail.continuation
@@ -309,7 +324,10 @@ internal class YtMusicDetailActivity private constructor(
                         }
                         if (loadJob !== jobRef) return@launch
                         artistDetail = detail
-                        actionBar.setTitle(detail.name)
+                        val newTitle = detail.name.takeIf { it.isNotBlank() }
+                        if (newTitle != null && newTitle != actionBar.title) {
+                            actionBar.setTitle(newTitle)
+                        }
                         tracks.clear()
                         tracks.addAll(detail.topSongs)
                         continuationToken = null
