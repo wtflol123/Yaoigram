@@ -40,13 +40,13 @@ internal class YtMusicTrackCell(
         setWillNotDraw(false)
 
         coverView = BackupImageView(context).apply {
-            setRoundRadius(dp(8))
+            setRoundRadius(dp(8f))
         }
         addView(
             coverView,
             LayoutHelper.createFrame(
                 48,
-                48,
+                48f,
                 (if (LocaleController.isRTL) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL,
                 14f,
                 0f,
@@ -78,7 +78,7 @@ internal class YtMusicTrackCell(
             textLayout,
             LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,
-                LayoutHelper.WRAP_CONTENT,
+                LayoutHelper.WRAP_CONTENT.toFloat(),
                 Gravity.CENTER_VERTICAL,
                 if (LocaleController.isRTL) 84f else 74f,
                 0f,
@@ -95,7 +95,7 @@ internal class YtMusicTrackCell(
             durationView,
             LayoutHelper.createFrame(
                 LayoutHelper.WRAP_CONTENT,
-                LayoutHelper.WRAP_CONTENT,
+                LayoutHelper.WRAP_CONTENT.toFloat(),
                 (if (LocaleController.isRTL) Gravity.LEFT else Gravity.RIGHT) or Gravity.CENTER_VERTICAL,
                 48f,
                 0f,
@@ -120,7 +120,7 @@ internal class YtMusicTrackCell(
             optionsButton,
             LayoutHelper.createFrame(
                 40,
-                40,
+                40f,
                 (if (LocaleController.isRTL) Gravity.LEFT else Gravity.RIGHT) or Gravity.CENTER_VERTICAL,
                 4f,
                 0f,
@@ -173,7 +173,7 @@ internal class YtMusicTrackCell(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(dp(64), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(dp(64f), MeasureSpec.EXACTLY),
         )
     }
 

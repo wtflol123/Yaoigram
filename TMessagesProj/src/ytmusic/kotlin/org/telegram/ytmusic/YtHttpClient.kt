@@ -140,7 +140,6 @@ internal object YtHttpClient : NotificationCenter.NotificationCenterDelegate {
         synchronized(lock) {
             if (authenticatorInstalled) return
             authenticatorInstalled = true
-            val previous = Authenticator.getDefault()
             Authenticator.setDefault(object : Authenticator() {
                 override fun getPasswordAuthentication(): PasswordAuthentication? {
                     val snap = activeSocksAuth.get()
@@ -158,10 +157,6 @@ internal object YtHttpClient : NotificationCenter.NotificationCenterDelegate {
                     return null
                 }
             })
-            // Keep reference to avoid unused warning if inspected; we never fall back to leaking proxy creds.
-            if (previous != null) {
-                // Deliberately isolated for SOCKS5 proxy match only.
-            }
         }
     }
 }
