@@ -19,6 +19,101 @@ internal data class YtTrack(
     val largeThumbnailUrl: String? = null,
 )
 
+internal sealed interface YtItem {
+    val title: String
+    val subtitle: String?
+    val thumbnailUrl: String?
+    val largeThumbnailUrl: String?
+
+    data class Song(
+        val videoId: String,
+        override val title: String,
+        val artist: String,
+        val album: String? = null,
+        val durationSec: Int = 0,
+        override val thumbnailUrl: String? = null,
+        override val largeThumbnailUrl: String? = null,
+    ) : YtItem {
+        override val subtitle: String
+            get() = if (!album.isNullOrBlank()) "$artist • $album" else artist
+
+        fun toYtTrack(): YtTrack = YtTrack(
+            videoId = videoId,
+            title = title,
+            artist = artist,
+            album = album,
+            durationSec = durationSec,
+            thumbnailUrl = thumbnailUrl,
+            largeThumbnailUrl = largeThumbnailUrl,
+        )
+    }
+
+    data class Album(
+        val browseId: String,
+        override val title: String,
+        override val subtitle: String? = null,
+        val year: String? = null,
+        val playlistId: String? = null,
+        override val thumbnailUrl: String? = null,
+        override val largeThumbnailUrl: String? = null,
+    ) : YtItem
+
+    data class Playlist(
+        val browseId: String,
+        override val title: String,
+        override val subtitle: String? = null,
+        val playlistId: String? = null,
+        override val thumbnailUrl: String? = null,
+        override val largeThumbnailUrl: String? = null,
+    ) : YtItem
+
+    data class Artist(
+        val browseId: String,
+        override val title: String,
+        override val subtitle: String? = null,
+        override val thumbnailUrl: String? = null,
+        override val largeThumbnailUrl: String? = null,
+    ) : YtItem
+}
+
+internal data class YtShelf(
+    val title: String,
+    val subtitle: String? = null,
+    val items: List<YtItem>,
+    val isQuickPicks: Boolean = false,
+)
+
+internal data class YtHomeFeed(
+    val shelves: List<YtShelf>,
+    val continuation: String? = null,
+    val fetchedAtMs: Long = System.currentTimeMillis(),
+)
+
+internal data class YtAlbumOrPlaylistDetail(
+    val browseId: String,
+    val isAlbum: Boolean,
+    val title: String,
+    val subtitle: String? = null,
+    val secondSubtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val largeThumbnailUrl: String? = null,
+    val playlistId: String? = null,
+    val tracks: List<YtTrack>,
+    val continuation: String? = null,
+)
+
+internal data class YtArtistDetail(
+    val browseId: String,
+    val name: String,
+    val subscriberCount: String? = null,
+    val description: String? = null,
+    val thumbnailUrl: String? = null,
+    val largeThumbnailUrl: String? = null,
+    val topSongs: List<YtTrack>,
+    val topSongsBrowseId: String? = null,
+    val shelves: List<YtShelf>,
+)
+
 internal data class YtSearchResult(
     val tracks: List<YtTrack>,
     val continuation: String? = null,
@@ -88,6 +183,14 @@ internal data class InnerTubeContext(
 internal data class SearchRequestBody(
     val context: InnerTubeContext,
     val query: String? = null,
+    val params: String? = null,
+    val continuation: String? = null,
+)
+
+@Serializable
+internal data class BrowseRequestBody(
+    val context: InnerTubeContext,
+    val browseId: String? = null,
     val params: String? = null,
     val continuation: String? = null,
 )

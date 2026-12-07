@@ -1,7 +1,8 @@
 package org.telegram.ytmusic
 
 import android.content.Context
-import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -9,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -37,7 +39,6 @@ import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.ActionBar.ThemeDescription
 import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.FragmentContextView
-import org.telegram.ui.Components.ItemOptions
 import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.RadialProgressView
 import org.telegram.ui.Components.RecyclerListView
@@ -45,24 +46,50 @@ import org.telegram.ui.Components.RecyclerListView
 internal class YtMusicActivity : BaseFragment(), NotificationCenter.NotificationCenterDelegate {
 
     private var scope: CoroutineScope? = null
+    private var homeJob: Job? = null
+    private var homeMoreJob: Job? = null
     private var searchJob: Job? = null
     private var radioJob: Job? = null
 
     private lateinit var rootLayout: FrameLayout
+    private lateinit var searchPromptBar: FrameLayout
+    private lateinit var searchPromptPill: LinearLayout
+    private lateinit var searchPromptIcon: ImageView
+    private lateinit var searchPromptText: TextView
+
     private lateinit var filterBar: LinearLayout
-    private lateinit var listView: RecyclerListView
-    private lateinit var layoutManager: LinearLayoutManager
-    private lateinit var adapter: TracksAdapter
-    private lateinit var emptyTextView: TextView
+    private val filterViews = ArrayList<TextView>(3)
+
+    private lateinit var contentContainer: FrameLayout
+    private lateinit var homePullRefreshLayout: YtPullToRefreshLayout
+    private lateinit var homeListView: RecyclerListView
+    private lateinit var homeLayoutManager: LinearLayoutManager
+    private lateinit var homeAdapter: HomeAdapter
+
+    private lateinit var searchListView: RecyclerListView
+    private lateinit var searchLayoutManager: LinearLayoutManager
+    private lateinit var searchAdapter: TracksAdapter
+
+    private lateinit var stateLayout: LinearLayout
+    private lateinit var stateTextView: TextView
+    private lateinit var retryButton: TextView
     private lateinit var progressView: RadialProgressView
     private var fragmentContextView: FragmentContextView? = null
     private var searchItem: ActionBarMenuItem? = null
 
-    private val filterViews = ArrayList<TextView>(3)
+    private var isSearchMode = false
+    private var isLoadingHome = false
+    private var isLoadingMoreHome = false
+    private val homeShelves = ArrayList<YtShelf>()
+    private var homeContinuationToken: String? = null
+    private var homeErrorMessage: String? = null
+
     private var currentFilter = YtSearchFilter.ALL
     private var currentQuery = ""
-    private var continuationToken: String? = null
-    private var isLoadingMore = false
+    private var searchContinuationToken: String? = null
+    private var isLoadingSearch = false
+    private var isLoadingMoreSearch = false
+    private var searchStatusMessage: String? = null
     private val tracks = ArrayList<YtTrack>()
 
     override fun onFragmentCreate(): Boolean {
@@ -70,6 +97,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingDidStart)
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingPlayStateChanged)
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingDidReset)
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.proxySettingsChanged)
         return super.onFragmentCreate()
     }
 
@@ -77,6 +105,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidStart)
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingPlayStateChanged)
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidReset)
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxySettingsChanged)
         scope?.cancel()
         scope = null
         super.onFragmentDestroy()
@@ -100,25 +129,26 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             .setActionBarMenuItemSearchListener(object : ActionBarMenuItem.ActionBarMenuItemSearchListener() {
                 override fun onSearchExpand() {
                     searchItem?.searchField?.hint = LocaleController.getString(R.string.YtMusicSearchHint)
+                    enterSearchMode()
                 }
 
                 override fun onSearchCollapse() {
-                    if (tracks.isEmpty()) {
-                        updateState(loading = false, message = LocaleController.getString(R.string.YtMusicEmptyHint))
-                    }
+                    exitSearchMode()
                 }
 
                 override fun onTextChanged(editText: EditText?) {
                     val q = editText?.text?.toString()?.trim().orEmpty()
-                    if (q.isEmpty()) {
+                    if (q.isEmpty() && isSearchMode) {
                         searchJob?.cancel()
                         searchJob = null
-                        isLoadingMore = false
+                        isLoadingSearch = false
+                        isLoadingMoreSearch = false
                         currentQuery = ""
-                        continuationToken = null
+                        searchContinuationToken = null
                         tracks.clear()
-                        adapter.notifyDataSetChanged()
-                        updateState(loading = false, message = LocaleController.getString(R.string.YtMusicEmptyHint))
+                        searchAdapter.notifyDataSetChanged()
+                        searchStatusMessage = LocaleController.getString(R.string.YtMusicEmptyHint)
+                        renderActiveMode()
                     }
                 }
 
@@ -136,10 +166,178 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         rootLayout.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
         fragmentView = rootLayout
 
+        buildSearchPromptBar(context)
+        rootLayout.addView(searchPromptBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 52, Gravity.TOP))
+
+        buildFilterBar(context)
+        rootLayout.addView(filterBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 52, Gravity.TOP))
+
+        contentContainer = FrameLayout(context)
+        rootLayout.addView(
+            contentContainer,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat(), Gravity.TOP, 0f, 52f, 0f, 0f),
+        )
+
+        homePullRefreshLayout = YtPullToRefreshLayout(context, resourceProvider).apply {
+            onRefreshListener = {
+                loadHomeFeed(forceRefresh = true, fromPullRefresh = true)
+            }
+        }
+        homeListView = RecyclerListView(context).apply {
+            layoutManager = LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false).also {
+                this@YtMusicActivity.homeLayoutManager = it
+            }
+            adapter = HomeAdapter(context).also {
+                this@YtMusicActivity.homeAdapter = it
+            }
+            clipToPadding = false
+            setPadding(0, dp(4f), 0, dp(16f))
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (dy <= 0 || isLoadingMoreHome || homeContinuationToken.isNullOrBlank()) return
+                    val total = this@YtMusicActivity.homeLayoutManager.itemCount
+                    val lastVisible = this@YtMusicActivity.homeLayoutManager.findLastVisibleItemPosition()
+                    if (total > 0 && lastVisible >= total - 2) {
+                        loadMoreHomeFeed()
+                    }
+                }
+            })
+        }
+        homePullRefreshLayout.setContentView(homeListView)
+        contentContainer.addView(
+            homePullRefreshLayout,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT),
+        )
+
+        searchListView = RecyclerListView(context).apply {
+            layoutManager = LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false).also {
+                this@YtMusicActivity.searchLayoutManager = it
+            }
+            adapter = TracksAdapter(context).also {
+                this@YtMusicActivity.searchAdapter = it
+            }
+            setOnItemClickListener { _, position ->
+                if (position in tracks.indices) {
+                    YtMusicPlayback.playQueue(tracks, position, currentAccount) {
+                        onPlaybackUpdated()
+                    }
+                }
+            }
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (dy <= 0 || isLoadingMoreSearch || searchContinuationToken.isNullOrBlank()) return
+                    val total = this@YtMusicActivity.searchLayoutManager.itemCount
+                    val lastVisible = this@YtMusicActivity.searchLayoutManager.findLastVisibleItemPosition()
+                    if (total > 0 && lastVisible >= total - 5) {
+                        performSearch(currentQuery, reset = false)
+                    }
+                }
+            })
+        }
+        contentContainer.addView(
+            searchListView,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT),
+        )
+
+        stateLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        stateTextView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            gravity = Gravity.CENTER
+        }
+        stateLayout.addView(
+            stateTextView,
+            LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 32f, 0f, 32f, 12f),
+        )
+        retryButton = TextView(context).apply {
+            text = LocaleController.getString(R.string.Retry)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            typeface = AndroidUtilities.bold()
+            setPadding(dp(20f), dp(9f), dp(20f), dp(9f))
+            setOnClickListener {
+                if (isSearchMode) {
+                    if (currentQuery.isNotBlank()) {
+                        performSearch(currentQuery, reset = true)
+                    }
+                } else {
+                    loadHomeFeed(forceRefresh = true, fromPullRefresh = false)
+                }
+            }
+        }
+        stateLayout.addView(retryButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
+        contentContainer.addView(
+            stateLayout,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT),
+        )
+
+        progressView = RadialProgressView(context).apply {
+            setSize(dp(32f))
+            visibility = View.GONE
+        }
+        contentContainer.addView(
+            progressView,
+            LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER),
+        )
+
+        fragmentContextView = object : FragmentContextView(context, this, false, resourceProvider) {
+            override fun setVisibility(visibility: Int) {
+                super.setVisibility(visibility)
+                updateContentTopMargin()
+            }
+        }.also { ctxView ->
+            rootLayout.addView(
+                ctxView,
+                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38f, Gravity.TOP, 0f, 52f, 0f, 0f),
+            )
+        }
+
+        applyThemeColors()
+        loadHomeFeed(forceRefresh = false, fromPullRefresh = false)
+        renderActiveMode()
+        return fragmentView
+    }
+
+    private fun buildSearchPromptBar(context: Context) {
+        searchPromptBar = FrameLayout(context).apply {
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+        }
+        searchPromptPill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14f), 0, dp(14f), 0)
+            setOnClickListener {
+                actionBar.openSearchField("", true)
+            }
+        }
+        searchPromptIcon = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageResource(R.drawable.ic_ab_search)
+        }
+        searchPromptPill.addView(searchPromptIcon, LayoutHelper.createLinear(20, 20, 0f, 0f, 10f, 0f))
+
+        searchPromptText = TextView(context).apply {
+            text = LocaleController.getString(R.string.YtMusicSearchHint)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        searchPromptPill.addView(searchPromptText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+
+        searchPromptBar.addView(
+            searchPromptPill,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.CENTER_VERTICAL),
+        )
+    }
+
+    private fun buildFilterBar(context: Context) {
         filterBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-            setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
+            visibility = View.GONE
         }
         val filters = listOf(
             YtSearchFilter.ALL to LocaleController.getString(R.string.YtMusicTabAll),
@@ -170,86 +368,281 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 8f, 0f),
             )
         }
-        updateFilterChips()
-        rootLayout.addView(filterBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP))
-
-        listView = RecyclerListView(context).apply {
-            layoutManager = LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false).also {
-                this@YtMusicActivity.layoutManager = it
-            }
-            adapter = TracksAdapter(context).also {
-                this@YtMusicActivity.adapter = it
-            }
-            setOnItemClickListener { _, position ->
-                if (position in tracks.indices) {
-                    playTrackAt(position)
-                }
-            }
-            addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    if (dy <= 0 || isLoadingMore || continuationToken.isNullOrBlank()) return
-                    val total = this@YtMusicActivity.layoutManager.itemCount
-                    val lastVisible = this@YtMusicActivity.layoutManager.findLastVisibleItemPosition()
-                    if (total > 0 && lastVisible >= total - 5) {
-                        performSearch(currentQuery, reset = false)
-                    }
-                }
-            })
-        }
-        rootLayout.addView(
-            listView,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat(), Gravity.TOP, 0f, 48f, 0f, 0f),
-        )
-
-        emptyTextView = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
-            gravity = Gravity.CENTER
-            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
-            text = LocaleController.getString(R.string.YtMusicEmptyHint)
-        }
-        rootLayout.addView(
-            emptyTextView,
-            LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER, 32f, 24f, 32f, 0f),
-        )
-
-        progressView = RadialProgressView(context).apply {
-            setSize(dp(32f))
-            setProgressColor(getThemedColor(Theme.key_progressCircle))
-            visibility = View.GONE
-        }
-        rootLayout.addView(
-            progressView,
-            LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER),
-        )
-
-        fragmentContextView = FragmentContextView(context, this, false).also { ctxView ->
-            rootLayout.addView(
-                ctxView,
-                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38f, Gravity.TOP, 0f, 48f, 0f, 0f),
-            )
-        }
-
-        updateState(loading = false, message = LocaleController.getString(R.string.YtMusicEmptyHint))
-        return fragmentView
     }
 
     override fun onResume() {
         super.onResume()
-        if (currentQuery.isEmpty() && tracks.isEmpty()) {
-            actionBar.openSearchField("", false)
-        }
-        updateListTopPadding()
+        updateContentTopMargin()
     }
 
-    private fun updateListTopPadding() {
-        if (!::listView.isInitialized) return
+    private fun updateContentTopMargin() {
+        if (!::contentContainer.isInitialized) return
         val ctxVisible = fragmentContextView?.visibility == View.VISIBLE
-        val desiredTopMargin = dp(48f) + if (ctxVisible) dp(38f) else 0
-        val lp = listView.layoutParams as? FrameLayout.LayoutParams
+        val desiredTopMargin = dp(52f) + if (ctxVisible) dp(38f) else 0
+        val lp = contentContainer.layoutParams as? FrameLayout.LayoutParams
         if (lp != null && lp.topMargin != desiredTopMargin) {
             lp.topMargin = desiredTopMargin
-            listView.layoutParams = lp
+            contentContainer.layoutParams = lp
         }
+    }
+
+    private fun onPlaybackUpdated() {
+        updateContentTopMargin()
+        if (::homeAdapter.isInitialized) {
+            homeAdapter.notifyDataSetChanged()
+        }
+        if (::searchAdapter.isInitialized) {
+            searchAdapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun enterSearchMode() {
+        if (isSearchMode) return
+        isSearchMode = true
+        if (currentQuery.isEmpty() && tracks.isEmpty()) {
+            searchStatusMessage = LocaleController.getString(R.string.YtMusicEmptyHint)
+        }
+        renderActiveMode()
+    }
+
+    private fun exitSearchMode() {
+        if (!isSearchMode) return
+        isSearchMode = false
+        searchJob?.cancel()
+        searchJob = null
+        isLoadingSearch = false
+        isLoadingMoreSearch = false
+        currentQuery = ""
+        searchContinuationToken = null
+        tracks.clear()
+        searchAdapter.notifyDataSetChanged()
+        searchStatusMessage = null
+        if (homeShelves.isEmpty() && !isLoadingHome) {
+            loadHomeFeed(forceRefresh = false, fromPullRefresh = false)
+        }
+        renderActiveMode()
+    }
+
+    private fun loadHomeFeed(forceRefresh: Boolean, fromPullRefresh: Boolean) {
+        if (!forceRefresh) {
+            val cached = InnerTubeClient.getCachedHomeFeed()
+            if (cached != null) {
+                homeShelves.clear()
+                homeShelves.addAll(cached.shelves)
+                homeContinuationToken = cached.continuation
+                homeErrorMessage = if (homeShelves.isEmpty()) LocaleController.getString(R.string.YtMusicLoadError) else null
+                isLoadingHome = false
+                if (::homeAdapter.isInitialized) {
+                    homeAdapter.notifyDataSetChanged()
+                }
+                renderActiveMode()
+                return
+            }
+        }
+
+        homeJob?.cancel()
+        homeMoreJob?.cancel()
+        isLoadingMoreHome = false
+        homeErrorMessage = null
+        isLoadingHome = !fromPullRefresh || homeShelves.isEmpty()
+        renderActiveMode()
+
+        var jobRef: Job? = null
+        jobRef = scope?.launch(start = CoroutineStart.LAZY) {
+            try {
+                val feed = withContext(Dispatchers.IO) {
+                    InnerTubeClient.browseHome(continuation = null, forceRefresh = forceRefresh)
+                }
+                if (homeJob !== jobRef) return@launch
+                homeShelves.clear()
+                homeShelves.addAll(feed.shelves)
+                homeContinuationToken = feed.continuation
+                isLoadingHome = false
+                homeErrorMessage = if (homeShelves.isEmpty()) LocaleController.getString(R.string.YtMusicLoadError) else null
+                homePullRefreshLayout.setRefreshing(false)
+                homeAdapter.notifyDataSetChanged()
+                renderActiveMode()
+            } catch (e: CancellationException) {
+                if (homeJob === jobRef) {
+                    isLoadingHome = false
+                }
+                throw e
+            } catch (e: Exception) {
+                FileLog.e("YtMusicActivity loadHomeFeed failed", e)
+                if (homeJob === jobRef) {
+                    isLoadingHome = false
+                    homePullRefreshLayout.setRefreshing(false)
+                    if (homeShelves.isEmpty()) {
+                        homeErrorMessage = LocaleController.getString(R.string.YtMusicLoadError)
+                    } else if (!isSearchMode) {
+                        BulletinFactory.of(this@YtMusicActivity)
+                            .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
+                            .show()
+                    }
+                    renderActiveMode()
+                }
+            }
+        }
+        homeJob = jobRef
+        jobRef?.start()
+    }
+
+    private fun loadMoreHomeFeed() {
+        val token = homeContinuationToken ?: return
+        if (isLoadingMoreHome || token.isBlank()) return
+        isLoadingMoreHome = true
+        homeAdapter.notifyDataSetChanged()
+
+        var jobRef: Job? = null
+        jobRef = scope?.launch(start = CoroutineStart.LAZY) {
+            try {
+                val feed = withContext(Dispatchers.IO) {
+                    InnerTubeClient.browseHome(continuation = token, forceRefresh = false)
+                }
+                if (homeMoreJob !== jobRef) return@launch
+                homeShelves.addAll(feed.shelves)
+                homeContinuationToken = feed.continuation
+                InnerTubeClient.updateHomeFeedCache(ArrayList(homeShelves), homeContinuationToken)
+                isLoadingMoreHome = false
+                homeAdapter.notifyDataSetChanged()
+            } catch (e: CancellationException) {
+                if (homeMoreJob === jobRef) {
+                    isLoadingMoreHome = false
+                    homeAdapter.notifyDataSetChanged()
+                }
+                throw e
+            } catch (e: Exception) {
+                FileLog.e("YtMusicActivity loadMoreHomeFeed failed", e)
+                if (homeMoreJob === jobRef) {
+                    isLoadingMoreHome = false
+                    homeAdapter.notifyDataSetChanged()
+                    if (!isSearchMode) {
+                        BulletinFactory.of(this@YtMusicActivity)
+                            .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
+                            .show()
+                    }
+                }
+            }
+        }
+        homeMoreJob = jobRef
+        jobRef?.start()
+    }
+
+    private fun performSearch(query: String, reset: Boolean) {
+        if (query.isBlank()) return
+        if (reset) {
+            searchJob?.cancel()
+            isLoadingMoreSearch = false
+            isLoadingSearch = true
+            searchStatusMessage = null
+            currentQuery = query
+            searchContinuationToken = null
+            tracks.clear()
+            searchAdapter.notifyDataSetChanged()
+            renderActiveMode()
+        } else {
+            if (isLoadingMoreSearch || searchContinuationToken.isNullOrBlank()) return
+            isLoadingMoreSearch = true
+        }
+
+        val tokenToLoad = if (reset) null else searchContinuationToken
+        val filterToUse = currentFilter
+        var jobRef: Job? = null
+        jobRef = scope?.launch(start = CoroutineStart.LAZY) {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    InnerTubeClient.search(query, filterToUse, tokenToLoad)
+                }
+                if (searchJob !== jobRef) return@launch
+                if (reset) {
+                    tracks.clear()
+                }
+                val existingIds = tracks.mapTo(HashSet()) { it.videoId }
+                val newTracks = res.tracks.filter { existingIds.add(it.videoId) }
+                tracks.addAll(newTracks)
+                searchContinuationToken = res.continuation
+                isLoadingSearch = false
+                isLoadingMoreSearch = false
+                searchStatusMessage = if (tracks.isEmpty()) LocaleController.getString(R.string.YtMusicNoResults) else null
+                searchAdapter.notifyDataSetChanged()
+                renderActiveMode()
+            } catch (e: CancellationException) {
+                if (searchJob === jobRef) {
+                    isLoadingSearch = false
+                    isLoadingMoreSearch = false
+                }
+                throw e
+            } catch (e: Exception) {
+                FileLog.e("YtMusicActivity search failed", e)
+                if (searchJob === jobRef) {
+                    isLoadingSearch = false
+                    isLoadingMoreSearch = false
+                    if (reset && tracks.isEmpty()) {
+                        searchStatusMessage = LocaleController.getString(R.string.YtMusicLoadError)
+                        renderActiveMode()
+                    } else {
+                        BulletinFactory.of(this@YtMusicActivity)
+                            .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
+                            .show()
+                    }
+                }
+            }
+        }
+        searchJob = jobRef
+        jobRef?.start()
+    }
+
+    private fun renderActiveMode() {
+        if (!::progressView.isInitialized) return
+        if (isSearchMode) {
+            searchPromptBar.visibility = View.GONE
+            filterBar.visibility = View.VISIBLE
+            homePullRefreshLayout.visibility = View.GONE
+            searchListView.visibility = if (tracks.isEmpty()) View.INVISIBLE else View.VISIBLE
+
+            progressView.visibility = if (isLoadingSearch) View.VISIBLE else View.GONE
+            val showEmptyOrError = !isLoadingSearch && tracks.isEmpty() && !searchStatusMessage.isNullOrBlank()
+            stateLayout.visibility = if (showEmptyOrError) View.VISIBLE else View.GONE
+            stateTextView.text = searchStatusMessage.orEmpty()
+            retryButton.visibility = if (showEmptyOrError && currentQuery.isNotBlank() && searchStatusMessage == LocaleController.getString(R.string.YtMusicLoadError)) View.VISIBLE else View.GONE
+        } else {
+            searchPromptBar.visibility = View.VISIBLE
+            filterBar.visibility = View.GONE
+            searchListView.visibility = View.GONE
+            homePullRefreshLayout.visibility = if (homeShelves.isEmpty()) View.INVISIBLE else View.VISIBLE
+
+            progressView.visibility = if (isLoadingHome && homeShelves.isEmpty()) View.VISIBLE else View.GONE
+            val showError = !isLoadingHome && homeShelves.isEmpty() && !homeErrorMessage.isNullOrBlank()
+            stateLayout.visibility = if (showError) View.VISIBLE else View.GONE
+            stateTextView.text = homeErrorMessage.orEmpty()
+            retryButton.visibility = if (showError) View.VISIBLE else View.GONE
+        }
+        updateContentTopMargin()
+    }
+
+    private fun applyThemeColors() {
+        rootLayout.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
+        searchPromptBar.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
+        searchPromptPill.background = Theme.createSimpleSelectorRoundRectDrawable(
+            dp(20f),
+            getThemedColor(Theme.key_windowBackgroundGray),
+            getThemedColor(Theme.key_listSelector),
+        )
+        searchPromptIcon.colorFilter = PorterDuffColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteGrayIcon), PorterDuff.Mode.SRC_IN)
+        searchPromptText.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
+
+        filterBar.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
+        updateFilterChips()
+
+        stateTextView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
+        retryButton.background = Theme.createSimpleSelectorRoundRectDrawable(
+            dp(18f),
+            getThemedColor(Theme.key_featuredStickers_addButton),
+            getThemedColor(Theme.key_featuredStickers_addButtonPressed),
+        )
+        retryButton.setTextColor(getThemedColor(Theme.key_featuredStickers_buttonText))
+        progressView.setProgressColor(getThemedColor(Theme.key_progressCircle))
+        homePullRefreshLayout.updateColors()
     }
 
     private fun updateFilterChips() {
@@ -266,158 +659,16 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         }
     }
 
-    private fun performSearch(query: String, reset: Boolean) {
-        if (query.isBlank()) return
-        if (reset) {
-            searchJob?.cancel()
-            isLoadingMore = false
-            currentQuery = query
-            continuationToken = null
-            tracks.clear()
-            adapter.notifyDataSetChanged()
-            updateState(loading = true, message = null)
-        } else {
-            if (isLoadingMore || continuationToken.isNullOrBlank()) return
-            isLoadingMore = true
-        }
-
-        val tokenToLoad = if (reset) null else continuationToken
-        val filterToUse = currentFilter
-        var jobRef: Job? = null
-        jobRef = scope?.launch(start = CoroutineStart.LAZY) {
-            try {
-                val res = withContext(Dispatchers.IO) {
-                    InnerTubeClient.search(query, filterToUse, tokenToLoad)
-                }
-                if (searchJob !== jobRef) return@launch
-                if (reset) {
-                    tracks.clear()
-                }
-                val existingIds = tracks.mapTo(HashSet()) { it.videoId }
-                val newTracks = res.tracks.filter { existingIds.add(it.videoId) }
-                tracks.addAll(newTracks)
-                continuationToken = res.continuation
-                adapter.notifyDataSetChanged()
-                isLoadingMore = false
-                updateState(
-                    loading = false,
-                    message = if (tracks.isEmpty()) LocaleController.getString(R.string.YtMusicNoResults) else null,
-                )
-            } catch (e: CancellationException) {
-                if (searchJob === jobRef) {
-                    isLoadingMore = false
-                }
-                throw e
-            } catch (e: Exception) {
-                FileLog.e("YtMusicActivity search failed", e)
-                if (searchJob === jobRef) {
-                    isLoadingMore = false
-                    if (reset && tracks.isEmpty()) {
-                        updateState(loading = false, message = LocaleController.getString(R.string.YtMusicLoadError))
-                    } else {
-                        BulletinFactory.of(this@YtMusicActivity)
-                            .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
-                            .show()
-                    }
-                }
-            }
-        }
-        searchJob = jobRef
-        jobRef?.start()
-    }
-
-    private fun playTrackAt(position: Int) {
-        val snapshot = ArrayList(tracks.subList(position, tracks.size))
-        if (snapshot.isEmpty()) return
-        val msgs = YtMusicMessageFactory.buildPlaylistMessages(snapshot, currentAccount)
-        if (msgs.isEmpty()) return
-        MediaController.getInstance().setPlaylist(msgs, msgs[0], 0L, false, null)
-        updateListTopPadding()
-        adapter.notifyDataSetChanged()
-    }
-
-    private fun startRadio(track: YtTrack) {
-        radioJob?.cancel()
-        radioJob = scope?.launch {
-            try {
-                val radioTracks = withContext(Dispatchers.IO) {
-                    InnerTubeClient.fetchRadioQueue(track.videoId)
-                }
-                val queue = if (radioTracks.isNotEmpty()) {
-                    if (radioTracks.any { it.videoId == track.videoId }) {
-                        val idx = radioTracks.indexOfFirst { it.videoId == track.videoId }
-                        radioTracks.drop(idx)
-                    } else {
-                        listOf(track) + radioTracks
-                    }
-                } else {
-                    listOf(track)
-                }
-                val msgs = YtMusicMessageFactory.buildPlaylistMessages(queue, currentAccount)
-                if (msgs.isNotEmpty()) {
-                    MediaController.getInstance().setPlaylist(msgs, msgs[0], 0L, false, null)
-                    updateListTopPadding()
-                    adapter.notifyDataSetChanged()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                FileLog.e("YtMusicActivity startRadio failed", e)
-                BulletinFactory.of(this@YtMusicActivity)
-                    .createErrorBulletin(LocaleController.getString(R.string.YtMusicStreamError))
-                    .show()
-            }
-        }
-    }
-
-    private fun showTrackMenu(anchor: View, position: Int) {
-        val track = tracks.getOrNull(position) ?: return
-        val options = ItemOptions.makeOptions(this, anchor)
-        options.add(R.drawable.msg_round_play_m, LocaleController.getString(R.string.AccActionPlay)) {
-            options.dismiss()
-            playTrackAt(position)
-        }
-        options.add(R.drawable.msg_forward, LocaleController.getString(R.string.YtMusicPlayNext)) {
-            options.dismiss()
-            val msg = YtMusicMessageFactory.createSingleMessage(track, currentAccount)
-            MediaController.getInstance().addToMusicQueue(msg, true)
-            updateListTopPadding()
-            BulletinFactory.of(this).createSimpleBulletin(R.raw.saved_messages, LocaleController.getString(R.string.YtMusicPlayNext)).show()
-        }
-        options.add(R.drawable.msg_add, LocaleController.getString(R.string.YtMusicAddToQueue)) {
-            options.dismiss()
-            val msg = YtMusicMessageFactory.createSingleMessage(track, currentAccount)
-            MediaController.getInstance().addToMusicQueue(msg, false)
-            updateListTopPadding()
-            BulletinFactory.of(this).createSimpleBulletin(R.raw.saved_messages, LocaleController.getString(R.string.YtMusicAddToQueue)).show()
-        }
-        options.add(R.drawable.msg_channel, LocaleController.getString(R.string.YtMusicStartRadio)) {
-            options.dismiss()
-            startRadio(track)
-        }
-        options.show()
-    }
-
-    private fun updateState(loading: Boolean, message: String?) {
-        if (!::progressView.isInitialized) return
-        progressView.visibility = if (loading) View.VISIBLE else View.GONE
-        if (!loading && !message.isNullOrBlank()) {
-            emptyTextView.text = message
-            emptyTextView.visibility = View.VISIBLE
-        } else {
-            emptyTextView.visibility = View.GONE
-        }
-        listView.visibility = if (tracks.isEmpty()) View.INVISIBLE else View.VISIBLE
-    }
-
     override fun didReceivedNotification(id: Int, account: Int, vararg args: Any?) {
         if (id == NotificationCenter.messagePlayingDidStart ||
             id == NotificationCenter.messagePlayingPlayStateChanged ||
             id == NotificationCenter.messagePlayingDidReset
         ) {
-            updateListTopPadding()
-            if (::adapter.isInitialized) {
-                adapter.notifyDataSetChanged()
+            onPlaybackUpdated()
+        } else if (id == NotificationCenter.proxySettingsChanged) {
+            InnerTubeClient.clearCaches()
+            if (!isSearchMode) {
+                loadHomeFeed(forceRefresh = true, fromPullRefresh = false)
             }
         }
     }
@@ -425,22 +676,97 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     override fun getThemeDescriptions(): ArrayList<ThemeDescription> {
         val list = ArrayList<ThemeDescription>()
         val delegate = ThemeDescription.ThemeDescriptionDelegate {
-            updateFilterChips()
-            if (::adapter.isInitialized) {
-                adapter.notifyDataSetChanged()
+            applyThemeColors()
+            if (::homeAdapter.isInitialized) {
+                homeAdapter.notifyDataSetChanged()
+            }
+            if (::searchAdapter.isInitialized) {
+                searchAdapter.notifyDataSetChanged()
             }
         }
-        list.add(ThemeDescription(rootLayout, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundWhite))
-        list.add(ThemeDescription(filterBar, ThemeDescription.FLAG_BACKGROUND, null, null, null, delegate, Theme.key_windowBackgroundWhite))
+        list.add(ThemeDescription(rootLayout, ThemeDescription.FLAG_BACKGROUND, null, null, null, delegate, Theme.key_windowBackgroundWhite))
+        list.add(ThemeDescription(filterBar, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundWhite))
         list.add(ThemeDescription(actionBar, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_actionBarDefault))
         list.add(ThemeDescription(actionBar, ThemeDescription.FLAG_AB_ITEMSCOLOR, null, null, null, null, Theme.key_actionBarDefaultIcon))
         list.add(ThemeDescription(actionBar, ThemeDescription.FLAG_AB_TITLECOLOR, null, null, null, null, Theme.key_actionBarDefaultTitle))
         list.add(ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SELECTORCOLOR, null, null, null, null, Theme.key_actionBarDefaultSelector))
-        list.add(ThemeDescription(emptyTextView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_windowBackgroundWhiteGrayText2))
-        list.add(ThemeDescription(listView, 0, arrayOf(YtMusicTrackCell::class.java), null, null, null, Theme.key_windowBackgroundWhiteBlackText))
-        list.add(ThemeDescription(listView, 0, arrayOf(YtMusicTrackCell::class.java), null, null, null, Theme.key_windowBackgroundWhiteGrayText2))
-        list.add(ThemeDescription(listView, 0, arrayOf(YtMusicTrackCell::class.java), null, null, null, Theme.key_windowBackgroundWhiteBlueText))
+        list.add(ThemeDescription(searchListView, 0, arrayOf(YtMusicTrackCell::class.java), null, null, null, Theme.key_windowBackgroundWhiteBlackText))
+        list.add(ThemeDescription(searchListView, 0, arrayOf(YtMusicTrackCell::class.java), null, null, null, Theme.key_windowBackgroundWhiteGrayText2))
+        list.add(ThemeDescription(searchListView, 0, arrayOf(YtMusicTrackCell::class.java), null, null, null, Theme.key_windowBackgroundWhiteBlueText))
         return list
+    }
+
+    private inner class HomeAdapter(private val context: Context) : RecyclerListView.SelectionAdapter() {
+
+        private val TYPE_SHELF = 0
+        private val TYPE_LOADING_FOOTER = 1
+
+        override fun getItemCount(): Int = homeShelves.size + if (isLoadingMoreHome) 1 else 0
+
+        override fun getItemViewType(position: Int): Int =
+            if (position < homeShelves.size) TYPE_SHELF else TYPE_LOADING_FOOTER
+
+        override fun isEnabled(holder: RecyclerView.ViewHolder): Boolean = false
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            if (viewType == TYPE_LOADING_FOOTER) {
+                val footer = FrameLayout(context).apply {
+                    setPadding(0, dp(12f), 0, dp(12f))
+                    layoutParams = RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+                    addView(
+                        RadialProgressView(context).apply {
+                            setSize(dp(24f))
+                            setProgressColor(getThemedColor(Theme.key_progressCircle))
+                        },
+                        LayoutHelper.createFrame(24, 24, Gravity.CENTER),
+                    )
+                }
+                return RecyclerListView.Holder(footer)
+            }
+            val cell = YtMusicShelfCell(context, resourceProvider).apply {
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+                onItemClick = { shelf, item, _ ->
+                    YtMusicPlayback.openItem(this@YtMusicActivity, shelf, item, currentAccount) {
+                        onPlaybackUpdated()
+                    }
+                }
+                onItemLongClick = { shelf, item, _, anchor ->
+                    if (item is YtItem.Song) {
+                        val queue = shelf.items.filterIsInstance<YtItem.Song>().map { it.toYtTrack() }
+                        val idx = queue.indexOfFirst { it.videoId == item.videoId }
+                        if (idx >= 0) {
+                            YtMusicPlayback.showTrackMenu(
+                                fragment = this@YtMusicActivity,
+                                anchor = anchor,
+                                scope = scope,
+                                queue = queue,
+                                position = idx,
+                                currentAccount = currentAccount,
+                                onRadioJobStarted = {
+                                    radioJob?.cancel()
+                                    radioJob = it
+                                },
+                                onPlaybackChanged = { onPlaybackUpdated() },
+                            )
+                        }
+                    }
+                }
+            }
+            return RecyclerListView.Holder(cell)
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            if (getItemViewType(position) != TYPE_SHELF) return
+            val shelf = homeShelves.getOrNull(position) ?: return
+            val playingTrack = YtMusicMessageFactory.getTrack(MediaController.getInstance().playingMessageObject)
+            (holder.itemView as YtMusicShelfCell).bind(shelf, playingTrack?.videoId)
+        }
     }
 
     private inner class TracksAdapter(private val context: Context) : RecyclerListView.SelectionAdapter() {
@@ -468,7 +794,19 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             cell.optionsButton.setOnClickListener { v ->
                 val adapterPos = holder.adapterPosition
                 if (adapterPos in tracks.indices) {
-                    showTrackMenu(v, adapterPos)
+                    YtMusicPlayback.showTrackMenu(
+                        fragment = this@YtMusicActivity,
+                        anchor = v,
+                        scope = scope,
+                        queue = tracks,
+                        position = adapterPos,
+                        currentAccount = currentAccount,
+                        onRadioJobStarted = {
+                            radioJob?.cancel()
+                            radioJob = it
+                        },
+                        onPlaybackChanged = { onPlaybackUpdated() },
+                    )
                 }
             }
         }
