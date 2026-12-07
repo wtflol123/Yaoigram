@@ -88,9 +88,10 @@ internal object YtMusicPlayback {
     ): Job? {
         return scope?.launch {
             try {
-                val radioTracks = withContext(Dispatchers.IO) {
-                    InnerTubeClient.fetchRadioQueue(track.videoId)
+                val page = withContext(Dispatchers.IO) {
+                    InnerTubeClient.fetchRadioQueuePage(videoId = track.videoId)
                 }
+                val radioTracks = page.tracks
                 val queue = if (radioTracks.isNotEmpty()) {
                     val idx = radioTracks.indexOfFirst { it.videoId == track.videoId }
                     if (idx >= 0) radioTracks.drop(idx) else listOf(track) + radioTracks
@@ -98,6 +99,7 @@ internal object YtMusicPlayback {
                     listOf(track)
                 }
                 playQueue(queue, 0, currentAccount, onStarted)
+                YtMusicAutoplayManager.seedRadioSession(track.videoId, page.continuation)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

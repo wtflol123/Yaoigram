@@ -39,6 +39,7 @@ import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.ActionBar.ThemeDescription
 import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.FragmentContextView
+import org.telegram.ui.Components.ItemOptions
 import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.RadialProgressView
 import org.telegram.ui.Components.RecyclerListView
@@ -76,6 +77,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private lateinit var progressView: RadialProgressView
     private var fragmentContextView: FragmentContextView? = null
     private var searchItem: ActionBarMenuItem? = null
+    private var settingsItem: ActionBarMenuItem? = null
 
     private var isSearchMode = false
     private var isLoadingHome = false
@@ -121,6 +123,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             override fun onItemClick(id: Int) {
                 if (id == -1) {
                     finishFragment()
+                } else if (id == 2) {
+                    settingsItem?.let { showSettingsMenu(it) }
                 }
             }
         })
@@ -131,10 +135,12 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             .setActionBarMenuItemSearchListener(object : ActionBarMenuItem.ActionBarMenuItemSearchListener() {
                 override fun onSearchExpand() {
                     searchItem?.searchField?.hint = LocaleController.getString(R.string.YtMusicSearchHint)
+                    settingsItem?.visibility = View.GONE
                     enterSearchMode()
                 }
 
                 override fun onSearchCollapse() {
+                    settingsItem?.visibility = View.VISIBLE
                     exitSearchMode()
                 }
 
@@ -163,6 +169,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 }
             })
         searchItem?.setSearchFieldHint(LocaleController.getString(R.string.YtMusicSearchHint))
+        settingsItem = menu.addItem(2, R.drawable.ic_ab_other)
 
         rootLayout = FrameLayout(context)
         rootLayout.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
@@ -223,6 +230,26 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     YtMusicPlayback.playQueue(tracks, position, currentAccount) {
                         onPlaybackUpdated()
                     }
+                }
+            }
+            setOnItemLongClickListener { view, position ->
+                if (position in tracks.indices) {
+                    YtMusicPlayback.showTrackMenu(
+                        fragment = this@YtMusicActivity,
+                        anchor = view,
+                        scope = scope,
+                        queue = tracks,
+                        position = position,
+                        currentAccount = currentAccount,
+                        onRadioJobStarted = {
+                            radioJob?.cancel()
+                            radioJob = it
+                        },
+                        onPlaybackChanged = { onPlaybackUpdated() },
+                    )
+                    true
+                } else {
+                    false
                 }
             }
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -375,6 +402,24 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     override fun onResume() {
         super.onResume()
         updateContentTopMargin()
+    }
+
+    private fun showSettingsMenu(anchor: View) {
+        val options = ItemOptions.makeOptions(this, anchor)
+        val autoplayOn = YtMusicSettings.isAutoplayEnabled()
+        options.addChecked(autoplayOn, "Autoplay") {
+            options.dismiss()
+            YtMusicSettings.setAutoplayEnabled(!autoplayOn)
+        }
+        options.addGap()
+        val currentQuality = YtMusicSettings.getAudioQuality()
+        for (quality in YtAudioQuality.entries) {
+            options.addChecked(quality == currentQuality, "Quality: ${quality.label}") {
+                options.dismiss()
+                YtMusicSettings.setAudioQuality(quality)
+            }
+        }
+        options.show()
     }
 
     private fun updateContentTopMargin() {

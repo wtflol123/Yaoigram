@@ -48,6 +48,23 @@ public final class YtMusicHooks {
         return null;
     }
 
+    public static void onPlaylistReset() {
+    }
+
+    public static void onTrackPlaying(
+            @Nullable MessageObject current,
+            @Nullable List<MessageObject> queue,
+            int currentIndex,
+            boolean reversed) {
+    }
+
+    public static void invalidateStream(@Nullable MessageObject messageObject) {
+    }
+
+    public static boolean isRetryableStreamError(@Nullable Throwable error) {
+        return false;
+    }
+
     @Nullable
     public static BaseFragment createFragment() {
         return null;
