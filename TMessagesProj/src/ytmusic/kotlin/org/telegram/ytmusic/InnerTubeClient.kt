@@ -841,17 +841,46 @@ internal object InnerTubeClient {
         collectContinuationItems(root, "onResponseReceivedCommands", rawSections)
 
         val shelves = ArrayList<YtShelf>(rawSections.size)
+        val sectionKeys = ArrayList<String>(rawSections.size)
         for (sectionEl in rawSections) {
             val section = sectionEl.asObj() ?: continue
+            sectionKeys.add(section.keys.joinToString(","))
             runCatching { parseSectionToShelf(section) }
                 .onFailure { FileLog.e("InnerTubeClient parseSectionToShelf failed", it) }
                 .getOrNull()
                 ?.let { shelves.add(it) }
         }
 
-        val nextToken = extractSectionContinuationToken(sectionList)
-            ?: extractSectionContinuationToken(sectionContinuation)
-            ?: extractContinuationItemToken(rawSections)
+        val tokenFromSectionList = extractSectionContinuationToken(sectionList)
+        val tokenFromContinuation = extractSectionContinuationToken(sectionContinuation)
+        val tokenFromItems = extractContinuationItemToken(rawSections)
+        val (nextToken, tokenSource) = when {
+            !tokenFromSectionList.isNullOrBlank() -> tokenFromSectionList to "sectionList.continuations"
+            !tokenFromContinuation.isNullOrBlank() -> tokenFromContinuation to "sectionListContinuation.continuations"
+            !tokenFromItems.isNullOrBlank() -> tokenFromItems to "continuationItemRenderer"
+            else -> null to "none"
+        }
+
+        val contentsKeys = root["contents"]?.asObj()?.keys?.joinToString(",") ?: "null"
+        val sectionListContKeys = sectionList?.get("continuations")?.asArr()
+            ?.mapNotNull { it.asObj()?.keys?.joinToString(",") }
+            ?.joinToString(";") ?: "none"
+        val actionsKeys = root["onResponseReceivedActions"]?.asArr()
+            ?.mapNotNull { it.asObj()?.keys?.joinToString(",") }
+            ?.joinToString(";") ?: "none"
+        FileLog.d(
+            "YtMusic FEmusic_home: rootKeys=${root.keys.joinToString(",")}, " +
+                "contentsKeys=$contentsKeys, " +
+                "sectionListKeys=${sectionList?.keys?.joinToString(",") ?: "null"}, " +
+                "sectionListContinuations=$sectionListContKeys, " +
+                "sectionContinuationKeys=${sectionContinuation?.keys?.joinToString(",") ?: "null"}, " +
+                "onResponseReceivedActions=$actionsKeys, " +
+                "sections=${rawSections.size}($sectionKeys), " +
+                "parsedShelves=${shelves.size}, " +
+                "continuationFound=${nextToken != null}, " +
+                "tokenSource=$tokenSource",
+        )
+
         return YtHomeFeed(
             shelves = shelves,
             continuation = nextToken,
@@ -972,7 +1001,21 @@ internal object InnerTubeClient {
             )
         }
 
-        val browseEndpoint = nav?.get("browseEndpoint")?.asObj() ?: return null
+        val browseEndpoint = nav?.get("browseEndpoint")?.asObj()
+        if (browseEndpoint == null) {
+            val watchPlaylistId = nav?.get("watchPlaylistEndpoint")?.asObj()?.str("playlistId")
+            if (!watchPlaylistId.isNullOrBlank()) {
+                return YtItem.Playlist(
+                    browseId = if (watchPlaylistId.startsWith("VL")) watchPlaylistId else "VL$watchPlaylistId",
+                    title = title,
+                    subtitle = subtitleText,
+                    playlistId = watchPlaylistId,
+                    thumbnailUrl = scaleThumb(thumb, 320),
+                    largeThumbnailUrl = scaleThumb(thumb, 544),
+                )
+            }
+            return null
+        }
         val browseId = browseEndpoint.str("browseId") ?: return null
         val pageType = browseEndpoint.extractPageType()
         return classifyBrowseItem(
@@ -1283,32 +1326,39 @@ internal object InnerTubeClient {
 
     private fun collectContinuationItems(root: JsonObject, key: String, out: MutableList<JsonElement>) {
         root[key]?.asArr()?.forEach { cmdEl ->
-            cmdEl.asObj()
-                ?.get("appendContinuationItemsAction")?.asObj()
+            val cmd = cmdEl.asObj() ?: return@forEach
+            cmd["appendContinuationItemsAction"]?.asObj()
+                ?.get("continuationItems")?.asArr()
+                ?.let { out.addAll(it) }
+            cmd["reloadContinuationItemsCommand"]?.asObj()
                 ?.get("continuationItems")?.asArr()
                 ?.let { out.addAll(it) }
         }
     }
 
     private fun extractSectionContinuationToken(sectionList: JsonObject?): String? {
-        return sectionList?.get("continuations")?.asArr()?.firstNotNullOfOrNull {
-            it.asObj()?.get("nextContinuationData")?.asObj()?.str("continuation")
+        return sectionList?.get("continuations")?.asArr()?.firstNotNullOfOrNull { el ->
+            val obj = el.asObj() ?: return@firstNotNullOfOrNull null
+            obj["nextContinuationData"]?.asObj()?.str("continuation")
+                ?: obj["nextRadioContinuationData"]?.asObj()?.str("continuation")
         }
     }
 
     private fun extractShelfContinuationToken(shelf: JsonObject?): String? {
-        return shelf?.get("continuations")?.asArr()?.firstNotNullOfOrNull {
-            it.asObj()?.get("nextContinuationData")?.asObj()?.str("continuation")
+        return shelf?.get("continuations")?.asArr()?.firstNotNullOfOrNull { el ->
+            val obj = el.asObj() ?: return@firstNotNullOfOrNull null
+            obj["nextContinuationData"]?.asObj()?.str("continuation")
+                ?: obj["nextRadioContinuationData"]?.asObj()?.str("continuation")
         }
     }
 
     private fun extractContinuationItemToken(items: List<JsonElement>?): String? {
         return items?.firstNotNullOfOrNull { itemEl ->
-            itemEl.asObj()
+            val endpoint = itemEl.asObj()
                 ?.get("continuationItemRenderer")?.asObj()
                 ?.get("continuationEndpoint")?.asObj()
-                ?.get("continuationCommand")?.asObj()
-                ?.str("token")
+            endpoint?.get("continuationCommand")?.asObj()?.str("token")
+                ?: endpoint?.get("nextContinuationData")?.asObj()?.str("continuation")
         }
     }
 

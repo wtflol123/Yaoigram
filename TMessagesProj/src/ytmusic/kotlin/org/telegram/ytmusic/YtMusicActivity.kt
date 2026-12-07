@@ -80,6 +80,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private var isSearchMode = false
     private var isLoadingHome = false
     private var isLoadingMoreHome = false
+    private var homeMoreError = false
+    private var consecutiveEmptyHomePages = 0
     private val homeShelves = ArrayList<YtShelf>()
     private var homeContinuationToken: String? = null
     private var homeErrorMessage: String? = null
@@ -194,7 +196,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             setPadding(0, dp(4f), 0, dp(16f))
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    if (dy <= 0 || isLoadingMoreHome || homeContinuationToken.isNullOrBlank()) return
+                    if (dy <= 0 || isLoadingMoreHome || homeMoreError || homeContinuationToken.isNullOrBlank()) return
                     val total = this@YtMusicActivity.homeLayoutManager.itemCount
                     val lastVisible = this@YtMusicActivity.homeLayoutManager.findLastVisibleItemPosition()
                     if (total > 0 && lastVisible >= total - 2) {
@@ -430,19 +432,25 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 homeShelves.clear()
                 homeShelves.addAll(cached.shelves)
                 homeContinuationToken = cached.continuation
+                homeMoreError = false
+                consecutiveEmptyHomePages = 0
                 homeErrorMessage = if (homeShelves.isEmpty()) LocaleController.getString(R.string.YtMusicLoadError) else null
                 isLoadingHome = false
                 if (::homeAdapter.isInitialized) {
                     homeAdapter.notifyDataSetChanged()
                 }
                 renderActiveMode()
+                scheduleViewportFillCheck()
                 return
             }
         }
 
         homeJob?.cancel()
         homeMoreJob?.cancel()
+        homeMoreJob = null
         isLoadingMoreHome = false
+        homeMoreError = false
+        consecutiveEmptyHomePages = 0
         homeErrorMessage = null
         isLoadingHome = !fromPullRefresh || homeShelves.isEmpty()
         renderActiveMode()
@@ -462,6 +470,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 homePullRefreshLayout.setRefreshing(false)
                 homeAdapter.notifyDataSetChanged()
                 renderActiveMode()
+                scheduleViewportFillCheck()
             } catch (e: CancellationException) {
                 if (homeJob === jobRef) {
                     isLoadingHome = false
@@ -487,9 +496,33 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         jobRef?.start()
     }
 
+    private fun scheduleViewportFillCheck() {
+        if (!::homeListView.isInitialized) return
+        homeListView.post {
+            maybeLoadMoreHomeToFillViewport()
+        }
+    }
+
+    private fun maybeLoadMoreHomeToFillViewport() {
+        if (!::homeListView.isInitialized || isSearchMode || isLoadingHome || isLoadingMoreHome || homeMoreError) {
+            return
+        }
+        if (homeContinuationToken.isNullOrBlank() || consecutiveEmptyHomePages >= 2) {
+            return
+        }
+        val canScrollDown = homeListView.canScrollVertically(1)
+        val total = homeLayoutManager.itemCount
+        val lastVisible = homeLayoutManager.findLastVisibleItemPosition()
+        val nearEnd = total > 0 && lastVisible >= total - 2
+        if (!canScrollDown || nearEnd) {
+            loadMoreHomeFeed()
+        }
+    }
+
     private fun loadMoreHomeFeed() {
         val token = homeContinuationToken ?: return
         if (isLoadingMoreHome || token.isBlank()) return
+        homeMoreError = false
         isLoadingMoreHome = true
         homeAdapter.notifyDataSetChanged()
 
@@ -500,11 +533,20 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     InnerTubeClient.browseHome(continuation = token, forceRefresh = false)
                 }
                 if (homeMoreJob !== jobRef) return@launch
+                val prevSize = homeShelves.size
                 homeShelves.addAll(feed.shelves)
-                homeContinuationToken = feed.continuation
+                if (homeShelves.size == prevSize) {
+                    consecutiveEmptyHomePages++
+                } else {
+                    consecutiveEmptyHomePages = 0
+                }
+                val next = feed.continuation
+                homeContinuationToken = if (next == token) null else next
                 InnerTubeClient.updateHomeFeedCache(ArrayList(homeShelves), homeContinuationToken)
                 isLoadingMoreHome = false
+                homeMoreError = false
                 homeAdapter.notifyDataSetChanged()
+                scheduleViewportFillCheck()
             } catch (e: CancellationException) {
                 if (homeMoreJob === jobRef) {
                     isLoadingMoreHome = false
@@ -515,12 +557,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 FileLog.e("YtMusicActivity loadMoreHomeFeed failed", e)
                 if (homeMoreJob === jobRef) {
                     isLoadingMoreHome = false
+                    homeMoreError = true
                     homeAdapter.notifyDataSetChanged()
-                    if (!isSearchMode) {
-                        BulletinFactory.of(this@YtMusicActivity)
-                            .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
-                            .show()
-                    }
                 }
             }
         }
@@ -700,18 +738,25 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
 
         private val TYPE_SHELF = 0
         private val TYPE_LOADING_FOOTER = 1
+        private val TYPE_RETRY_FOOTER = 2
 
-        override fun getItemCount(): Int = homeShelves.size + if (isLoadingMoreHome) 1 else 0
+        private val hasFooter: Boolean
+            get() = isLoadingMoreHome || (homeMoreError && !homeContinuationToken.isNullOrBlank())
 
-        override fun getItemViewType(position: Int): Int =
-            if (position < homeShelves.size) TYPE_SHELF else TYPE_LOADING_FOOTER
+        override fun getItemCount(): Int = homeShelves.size + if (hasFooter) 1 else 0
+
+        override fun getItemViewType(position: Int): Int = when {
+            position < homeShelves.size -> TYPE_SHELF
+            isLoadingMoreHome -> TYPE_LOADING_FOOTER
+            else -> TYPE_RETRY_FOOTER
+        }
 
         override fun isEnabled(holder: RecyclerView.ViewHolder): Boolean = false
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             if (viewType == TYPE_LOADING_FOOTER) {
                 val footer = FrameLayout(context).apply {
-                    setPadding(0, dp(12f), 0, dp(12f))
+                    setPadding(0, dp(14f), 0, dp(14f))
                     layoutParams = RecyclerView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -722,6 +767,44 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                             setProgressColor(getThemedColor(Theme.key_progressCircle))
                         },
                         LayoutHelper.createFrame(24, 24, Gravity.CENTER),
+                    )
+                }
+                return RecyclerListView.Holder(footer)
+            }
+            if (viewType == TYPE_RETRY_FOOTER) {
+                val footer = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+                    layoutParams = RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+                    addView(
+                        TextView(context).apply {
+                            text = LocaleController.getString(R.string.YtMusicLoadError)
+                            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
+                        },
+                        LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 12f, 0f),
+                    )
+                    addView(
+                        TextView(context).apply {
+                            text = LocaleController.getString(R.string.Retry)
+                            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                            typeface = AndroidUtilities.bold()
+                            setPadding(dp(16f), dp(7f), dp(16f), dp(7f))
+                            background = Theme.createSimpleSelectorRoundRectDrawable(
+                                dp(16f),
+                                getThemedColor(Theme.key_featuredStickers_addButton),
+                                getThemedColor(Theme.key_featuredStickers_addButtonPressed),
+                            )
+                            setTextColor(getThemedColor(Theme.key_featuredStickers_buttonText))
+                            setOnClickListener {
+                                loadMoreHomeFeed()
+                            }
+                        },
+                        LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT),
                     )
                 }
                 return RecyclerListView.Holder(footer)
