@@ -98,8 +98,9 @@ internal object YtMusicPlayback {
                 } else {
                     listOf(track)
                 }
-                playQueue(queue, 0, currentAccount, onStarted)
-                YtMusicAutoplayManager.seedRadioSession(track.videoId, page.continuation)
+                YtMusicAutoplayManager.runWithRadioSeed(track.videoId, page.continuation) {
+                    playQueue(queue, 0, currentAccount, onStarted)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

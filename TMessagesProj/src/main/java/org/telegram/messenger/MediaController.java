@@ -1772,10 +1772,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         voiceMessagesPlaylist = null;
         voiceMessagesPlaylistMap = null;
         clearPlaylist();
-        YtMusicHooks.onPlaylistReset();
-        ytRetryMessageId = 0;
-        ytRetryCount = 0;
-        ytConsecutiveFailures = 0;
         cancelVideoConvert(null);
     }
 
@@ -1792,6 +1788,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         loadingPlaylist = false;
         playlistGlobalSearchParams = null;
         savedMusicPlaylistState = null;
+        YtMusicHooks.onPlaylistReset();
+        ytRetryMessageId = 0;
+        ytRetryCount = 0;
+        ytConsecutiveFailures = 0;
     }
 
     public void startMediaObserver() {
@@ -2970,10 +2970,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         playlistMergeDialogId = mergeDialogId;
         playMusicAgain = !playlist.isEmpty();
         clearPlaylist();
-        YtMusicHooks.onPlaylistReset();
-        ytRetryMessageId = 0;
-        ytRetryCount = 0;
-        ytConsecutiveFailures = 0;
         playlistGlobalSearchParams = params;
         playlistTopicId = topicId;
         boolean isSecretChat = !messageObjects.isEmpty() && DialogObject.isEncryptedDialog(messageObjects.get(0).getDialogId());
@@ -2995,10 +2991,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         currentPlaylistNum = playlist.indexOf(current);
         if (currentPlaylistNum == -1) {
             clearPlaylist();
-        YtMusicHooks.onPlaylistReset();
-        ytRetryMessageId = 0;
-        ytRetryCount = 0;
-        ytConsecutiveFailures = 0;
             currentPlaylistNum = playlist.size();
             playlist.add(current);
             playlistMap.put(current.getId(), current);
@@ -3707,10 +3699,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         boolean destroyAtEnd = true;
         int[] playCount = null;
         clearPlaylist();
-        YtMusicHooks.onPlaylistReset();
-        ytRetryMessageId = 0;
-        ytRetryCount = 0;
-        ytConsecutiveFailures = 0;
         videoPlayer = player;
         playingMessageObject = messageObject;
         int tag = ++playerNum;
@@ -4022,10 +4010,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             int[] playCount = isVideo && messageObject.getDuration() <= 30 ? new int[]{1} : null;
             if (!saved) {
                 clearPlaylist();
-        YtMusicHooks.onPlaylistReset();
-        ytRetryMessageId = 0;
-        ytRetryCount = 0;
-        ytConsecutiveFailures = 0;
             }
             videoPlayer = new VideoPlayer();
             videoPlayer.setLooping(silent);
@@ -4249,10 +4233,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     audioInfo = null;
                     if (!saved) {
                         clearPlaylist();
-        YtMusicHooks.onPlaylistReset();
-        ytRetryMessageId = 0;
-        ytRetryCount = 0;
-        ytConsecutiveFailures = 0;
                     }
                 } else if (isYtMusic) {
                     audioInfo = null;
@@ -4573,10 +4553,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     currentPlaylistNum = playlist.indexOf(playingMessageObject);
                     if (currentPlaylistNum == -1) {
                         clearPlaylist();
-        YtMusicHooks.onPlaylistReset();
-        ytRetryMessageId = 0;
-        ytRetryCount = 0;
-        ytConsecutiveFailures = 0;
                         cleanupPlayer(true, true);
                     }
                 }
