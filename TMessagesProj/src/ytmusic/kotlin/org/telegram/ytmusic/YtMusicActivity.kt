@@ -198,7 +198,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         }
         rootLayout.addView(
             listView,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 0f, 48f, 0f, 0f),
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat(), Gravity.TOP, 0f, 48f, 0f, 0f),
         )
 
         emptyTextView = TextView(context).apply {
@@ -209,7 +209,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         }
         rootLayout.addView(
             emptyTextView,
-            LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 32f, 24f, 32f, 0f),
+            LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER, 32f, 24f, 32f, 0f),
         )
 
         progressView = RadialProgressView(context).apply {
@@ -225,7 +225,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         fragmentContextView = FragmentContextView(context, this, false).also { ctxView ->
             rootLayout.addView(
                 ctxView,
-                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38, Gravity.TOP, 0f, 48f, 0f, 0f),
+                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38f, Gravity.TOP, 0f, 48f, 0f, 0f),
             )
         }
 
