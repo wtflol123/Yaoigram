@@ -8,6 +8,7 @@ import com.exteragram.messenger.utils.network.ExteraHttpClient;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.telegram.ytmusic.YtMusicHooks;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -144,6 +145,16 @@ public class LyricsController {
             LyricsEntry result = null;
             try {
                 result = fetchFromLrclib(artist.trim(), title.trim(), durationSec);
+                if ((result == null || result.notFound || result.lines == null || result.lines.isEmpty())
+                        && YtMusicHooks.isYtMusicMessage(msg)) {
+                    String ytPlain = YtMusicHooks.fetchLyrics(msg);
+                    if (!TextUtils.isEmpty(ytPlain)) {
+                        List<LyricLine> ytLines = parsePlainLyrics(ytPlain);
+                        if (!ytLines.isEmpty()) {
+                            result = new LyricsEntry(ytLines, false, SystemClock.elapsedRealtime());
+                        }
+                    }
+                }
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -341,8 +352,27 @@ public class LyricsController {
         return result;
     }
 
+    private static List<LyricLine> parsePlainLyrics(String plain) {
+        List<LyricLine> result = new ArrayList<>();
+        if (TextUtils.isEmpty(plain)) {
+            return result;
+        }
+        String[] rawLines = plain.split("\\r?\\n");
+        for (String raw : rawLines) {
+            String text = raw.trim();
+            if (text.isEmpty() && result.isEmpty()) {
+                continue;
+            }
+            result.add(new LyricLine(-1L, text));
+        }
+        while (!result.isEmpty() && TextUtils.isEmpty(result.get(result.size() - 1).text)) {
+            result.remove(result.size() - 1);
+        }
+        return result;
+    }
+
     public static int findLineIndex(List<LyricLine> lines, long posMs) {
-        if (lines == null || lines.isEmpty() || posMs < lines.get(0).timeMs) {
+        if (lines == null || lines.isEmpty() || lines.get(0).timeMs < 0 || posMs < lines.get(0).timeMs) {
             return -1;
         }
         int lo = 0;

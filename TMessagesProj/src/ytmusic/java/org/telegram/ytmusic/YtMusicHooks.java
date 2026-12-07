@@ -46,6 +46,15 @@ public final class YtMusicHooks {
     }
 
     @Nullable
+    public static String fetchLyrics(@Nullable MessageObject messageObject) {
+        YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
+        if (track == null) {
+            return null;
+        }
+        return InnerTubeClient.fetchLyricsSafe(track.getVideoId());
+    }
+
+    @Nullable
     public static BaseFragment createFragment() {
         return new YtMusicActivity();
     }

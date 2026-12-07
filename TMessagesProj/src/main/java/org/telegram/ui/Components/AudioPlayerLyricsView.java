@@ -71,7 +71,7 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
                 return;
             }
             LyricsController.LyricLine line = adapter.lines.get(position);
-            if (TextUtils.isEmpty(line.text)) {
+            if (line.timeMs < 0 || TextUtils.isEmpty(line.text)) {
                 return;
             }
             MessageObject msg = MediaController.getInstance().getPlayingMessageObject();
@@ -284,7 +284,7 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int pos = holder.getAdapterPosition();
-            return pos >= 0 && pos < lines.size() && !TextUtils.isEmpty(lines.get(pos).text);
+            return pos >= 0 && pos < lines.size() && lines.get(pos).timeMs >= 0 && !TextUtils.isEmpty(lines.get(pos).text);
         }
 
         @Override
@@ -305,11 +305,12 @@ public class AudioPlayerLyricsView extends FrameLayout implements NotificationCe
                 tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
                 tv.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(4), AndroidUtilities.dp(24), AndroidUtilities.dp(4));
             } else {
-                boolean active = position == activeLyricIdx;
+                boolean unsynced = line.timeMs < 0;
+                boolean active = !unsynced && position == activeLyricIdx;
                 tv.setText(line.text);
                 tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, active ? 18 : 15);
                 tv.setTypeface(active ? AndroidUtilities.bold() : Typeface.DEFAULT);
-                tv.setTextColor(getThemedColor(active ? Theme.key_player_actionBarTitle : Theme.key_player_time));
+                tv.setTextColor(getThemedColor((active || unsynced) ? Theme.key_player_actionBarTitle : Theme.key_player_time));
                 tv.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(8), AndroidUtilities.dp(24), AndroidUtilities.dp(8));
             }
         }
