@@ -44,6 +44,11 @@ public final class YtMusicHooks {
     }
 
     @Nullable
+    public static String fetchLyrics(@Nullable MessageObject messageObject) {
+        return null;
+    }
+
+    @Nullable
     public static BaseFragment createFragment() {
         return null;
     }

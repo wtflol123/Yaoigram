@@ -136,6 +136,17 @@ internal object InnerTubeClient {
     private var cachedHomeFeed: YtHomeFeed? = null
 
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
+    private val lyricsCache = ConcurrentHashMap<String, String>()
+    private const val LYRICS_NOT_FOUND_SENTINEL = "\u0000"
+
+    private val DATE_PATTERNS = listOf(
+        Regex("""^\d{4}$"""),
+        Regex("""^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}$""", RegexOption.IGNORE_CASE),
+        Regex("""^\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+\d{4}$""", RegexOption.IGNORE_CASE),
+        Regex("""^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}$""", RegexOption.IGNORE_CASE),
+        Regex("""^\d{4}[-/]\d{1,2}[-/]\d{1,2}$"""),
+        Regex("""^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$"""),
+    )
 
     init {
         YtHttpClient.addProxyChangedListener {
@@ -145,6 +156,7 @@ internal object InnerTubeClient {
 
     fun clearCaches() {
         streamCache.clear()
+        lyricsCache.clear()
         cachedVisitorData = null
         synchronized(homeCacheLock) {
             cachedHomeFeed = null
@@ -215,6 +227,90 @@ internal object InnerTubeClient {
     fun browseArtist(browseId: String): YtArtistDetail {
         val root = executeBrowse(browseId = browseId, continuation = null)
         return parseArtistDetail(browseId, root)
+    }
+
+    @JvmStatic
+    fun fetchLyricsSafe(videoId: String): String? {
+        return try {
+            fetchLyrics(videoId)
+        } catch (e: Exception) {
+            FileLog.e("InnerTubeClient fetchLyrics($videoId) failed", e)
+            null
+        }
+    }
+
+    fun fetchLyrics(videoId: String): String? {
+        if (videoId.isBlank()) return null
+        lyricsCache[videoId]?.let { cached ->
+            return if (cached == LYRICS_NOT_FOUND_SENTINEL) null else cached
+        }
+        val visitorData = ensureVisitorData()
+        val nextBody = NextRequestBody(
+            context = buildContext(WEB_REMIX, visitorData),
+            videoId = videoId,
+            contentCheckOk = true,
+            racyCheckOk = true,
+        )
+        val nextUrl = "$API_BASE_MUSIC/next".toHttpUrl().newBuilder()
+            .addQueryParameter("prettyPrint", "false")
+            .build()
+            .toString()
+        val nextText = executePost(
+            url = nextUrl,
+            client = WEB_REMIX,
+            visitorData = visitorData,
+            jsonBody = json.encodeToString(nextBody),
+        )
+        val nextRoot = json.parseToJsonElement(nextText).jsonObject
+        val lyricsBrowseId = extractLyricsBrowseId(nextRoot)
+        if (lyricsBrowseId.isNullOrBlank()) {
+            lyricsCache[videoId] = LYRICS_NOT_FOUND_SENTINEL
+            return null
+        }
+
+        val browseRoot = executeBrowse(browseId = lyricsBrowseId, continuation = null)
+        val lyricsText = extractLyricsDescription(browseRoot)
+        if (lyricsText.isNullOrBlank()) {
+            lyricsCache[videoId] = LYRICS_NOT_FOUND_SENTINEL
+            return null
+        }
+        lyricsCache[videoId] = lyricsText
+        return lyricsText
+    }
+
+    private fun extractLyricsBrowseId(root: JsonObject): String? {
+        val tabs = root["contents"]?.asObj()
+            ?.get("singleColumnMusicWatchNextResultsRenderer")?.asObj()
+            ?.get("tabbedRenderer")?.asObj()
+            ?.get("watchNextTabbedResultsRenderer")?.asObj()
+            ?.get("tabs")?.asArr()
+            ?: return null
+        for (tabEl in tabs) {
+            val browseEndpoint = tabEl.asObj()
+                ?.get("tabRenderer")?.asObj()
+                ?.get("endpoint")?.asObj()
+                ?.get("browseEndpoint")?.asObj()
+                ?: continue
+            val pageType = browseEndpoint.extractPageType()
+            if (pageType == "MUSIC_PAGE_TYPE_TRACK_LYRICS") {
+                return browseEndpoint.str("browseId")
+            }
+        }
+        return null
+    }
+
+    private fun extractLyricsDescription(root: JsonObject): String? {
+        val sections = findPrimarySectionList(root)?.get("contents")?.asArr() ?: return null
+        for (sectionEl in sections) {
+            val desc = sectionEl.asObj()
+                ?.get("musicDescriptionShelfRenderer")?.asObj()
+                ?.get("description")?.asObj()
+                ?.runsText()
+            if (!desc.isNullOrBlank()) {
+                return desc.trim()
+            }
+        }
+        return null
     }
 
     private fun executeBrowse(
@@ -764,67 +860,76 @@ internal object InnerTubeClient {
 
     private fun extractSubtitleMeta(runs: JsonArray?, skipLeadingType: Boolean): ParsedMeta {
         if (runs == null || runs.isEmpty()) return ParsedMeta("", null, 0)
-        val artists = mutableListOf<String>()
+        val artistRuns = mutableListOf<String>()
+        val fallbackRuns = mutableListOf<String>()
         var album: String? = null
         var durationSec = 0
+        var sawNonSeparator = false
 
-        // Split runs by bullet separator (' • ' / ' · ')
-        val segments = mutableListOf<MutableList<JsonObject>>()
-        var current = mutableListOf<JsonObject>()
         for (el in runs) {
             val run = el.asObj() ?: continue
-            val text = run.str("text").orEmpty()
-            if (text.trim() == "•" || text.trim() == "·" || text.trim() == "|") {
-                if (current.isNotEmpty()) {
-                    segments.add(current)
-                    current = mutableListOf()
-                }
-            } else {
-                current.add(run)
+            val trimmed = run.str("text").orEmpty().trim()
+            if (trimmed.isEmpty() || trimmed == "•" || trimmed == "·" || trimmed == "|" || trimmed == "&" || trimmed == ",") {
+                continue
             }
-        }
-        if (current.isNotEmpty()) segments.add(current)
 
-        val startIdx = if (skipLeadingType && segments.size > 1 && segments[0].none { it["navigationEndpoint"] != null }) 1 else 0
-        for (i in startIdx until segments.size) {
-            val seg = segments[i]
-            val fullText = seg.joinToString("") { it.str("text").orEmpty() }.trim()
-            if (fullText.isEmpty()) continue
-            val parsedDur = parseDurationSeconds(fullText)
+            val browseEndpoint = run["navigationEndpoint"]?.asObj()?.get("browseEndpoint")?.asObj()
+            val browseId = browseEndpoint?.str("browseId")
+            val pageType = browseEndpoint?.extractPageType()
+
+            val parsedDur = parseDurationSeconds(trimmed)
             if (parsedDur > 0) {
                 durationSec = parsedDur
+                sawNonSeparator = true
                 continue
             }
-            if (fullText.contains("views", ignoreCase = true) || fullText.contains("plays", ignoreCase = true)) {
+
+            if (pageType == "MUSIC_PAGE_TYPE_ARTIST" || pageType == "MUSIC_PAGE_TYPE_USER_CHANNEL") {
+                if (!artistRuns.contains(trimmed)) {
+                    artistRuns.add(trimmed)
+                }
+                sawNonSeparator = true
                 continue
             }
-            val pageType = seg.firstNotNullOfOrNull {
-                it["navigationEndpoint"]?.asObj()
-                    ?.get("browseEndpoint")?.asObj()
-                    ?.get("browseEndpointContextSupportedConfigs")?.asObj()
-                    ?.get("browseEndpointContextMusicConfig")?.asObj()
-                    ?.str("pageType")
+
+            if (pageType == "MUSIC_PAGE_TYPE_ALBUM" || browseId?.startsWith("MPREb") == true) {
+                if (album == null) album = trimmed
+                sawNonSeparator = true
+                continue
             }
-            val browseId = seg.firstNotNullOfOrNull {
-                it["navigationEndpoint"]?.asObj()?.get("browseEndpoint")?.asObj()?.str("browseId")
+
+            if (!sawNonSeparator && skipLeadingType && run["navigationEndpoint"] == null &&
+                (trimmed.equals("Song", true) || trimmed.equals("Video", true) ||
+                    trimmed.equals("Episode", true) || trimmed.equals("Single", true) ||
+                    trimmed.equals("EP", true) || trimmed.equals("Album", true))
+            ) {
+                sawNonSeparator = true
+                continue
             }
-            when {
-                pageType?.contains("ALBUM") == true || browseId?.startsWith("MPREb") == true -> {
-                    if (album == null) album = fullText
-                }
-                pageType?.contains("ARTIST") == true || pageType?.contains("USER_CHANNEL") == true -> {
-                    artists.add(fullText)
-                }
-                else -> {
-                    if (artists.isEmpty() && !fullText.equals("Song", true) && !fullText.equals("Video", true)) {
-                        artists.add(fullText)
-                    } else if (album == null && artists.isNotEmpty() && seg.any { it["navigationEndpoint"] != null }) {
-                        album = fullText
-                    }
-                }
+            sawNonSeparator = true
+
+            if (trimmed.contains("views", ignoreCase = true) ||
+                trimmed.contains("plays", ignoreCase = true) ||
+                isDateOrYearRun(trimmed)
+            ) {
+                continue
+            }
+
+            if (!fallbackRuns.contains(trimmed)) {
+                fallbackRuns.add(trimmed)
             }
         }
-        return ParsedMeta(artists.joinToString(", "), album, durationSec)
+
+        val artist = if (artistRuns.isNotEmpty()) {
+            artistRuns.joinToString(", ")
+        } else {
+            fallbackRuns.joinToString(" • ")
+        }
+        return ParsedMeta(artist, album, durationSec)
+    }
+
+    private fun isDateOrYearRun(text: String): Boolean {
+        return DATE_PATTERNS.any { it.matches(text) }
     }
 
     // --- Home / Album / Playlist / Artist Browse Parsers ---
@@ -985,15 +1090,10 @@ internal object InnerTubeClient {
         val videoId = nav?.get("watchEndpoint")?.asObj()?.str("videoId")
         if (!videoId.isNullOrBlank()) {
             val meta = extractSubtitleMeta(subtitleRuns, skipLeadingType = true)
-            val fallbackArtist = subtitleText
-                ?.split("•", "·")
-                ?.firstOrNull()
-                ?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("Song", true) && !it.equals("Video", true) }
             return YtItem.Song(
                 videoId = videoId,
                 title = title,
-                artist = meta.artist.ifBlank { fallbackArtist ?: "YouTube Music" },
+                artist = meta.artist.ifBlank { "YouTube Music" },
                 album = meta.album,
                 durationSec = meta.durationSec,
                 thumbnailUrl = scaleThumb(thumb, 240),
