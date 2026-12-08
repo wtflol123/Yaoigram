@@ -327,7 +327,7 @@ internal class YtMusicLoginActivity(
         }
         container.addView(errorView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 8f, 0f, 0f))
 
-        val dialog = AlertDialog.Builder(activity, resourcesProvider)
+        val dialog = AlertDialog.Builder(activity, resourceProvider)
             .setTitle("Sign in with cookies")
             .setView(container)
             .setPositiveButton("Sign in", null)
