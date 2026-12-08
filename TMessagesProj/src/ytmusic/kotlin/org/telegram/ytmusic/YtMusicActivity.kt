@@ -91,6 +91,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private var isSearchMode = false
     private var isLibraryTab = false
     private var activeLibraryTab = YtLibraryTab.LIKED_SONGS
+    private lateinit var homeTabContainer: LinearLayout
     private lateinit var libraryNavBar: android.widget.HorizontalScrollView
     private val libraryChipViews = ArrayList<Pair<TextView, YtLibraryTab?>>()
     private var isLoadingHome = false
@@ -241,16 +242,19 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         buildFilterBar(context)
         rootLayout.addView(filterBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 52, Gravity.TOP))
 
-        buildLibraryNavBar(context)
-        rootLayout.addView(
-            libraryNavBar,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44f, Gravity.TOP, 0f, 52f, 0f, 0f),
-        )
-
         contentContainer = FrameLayout(context)
         rootLayout.addView(
             contentContainer,
             LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat(), Gravity.TOP, 0f, 52f, 0f, 0f),
+        )
+
+        homeTabContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        buildLibraryNavBar(context)
+        homeTabContainer.addView(
+            libraryNavBar,
+            LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40),
         )
 
         homePullRefreshLayout = YtPullToRefreshLayout(context, resourceProvider).apply {
@@ -266,7 +270,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 this@YtMusicActivity.homeAdapter = it
             }
             clipToPadding = false
-            setPadding(0, dp(4f), 0, dp(16f))
+            setPadding(0, 0, 0, dp(16f))
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (dy <= 0 || isLoadingMoreHome || homeMoreError || homeContinuationToken.isNullOrBlank()) return
@@ -287,8 +291,12 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             })
         }
         homePullRefreshLayout.setContentView(homeListView)
-        contentContainer.addView(
+        homeTabContainer.addView(
             homePullRefreshLayout,
+            LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f),
+        )
+        contentContainer.addView(
+            homeTabContainer,
             LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()),
         )
 
@@ -599,8 +607,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private fun updateContentTopMargin() {
         if (!::contentContainer.isInitialized) return
         val ctxVisible = fragmentContextView?.visibility == View.VISIBLE
-        val libBarVisible = ::libraryNavBar.isInitialized && libraryNavBar.visibility == View.VISIBLE
-        val desiredTopMargin = dp(52f) + (if (libBarVisible) dp(44f) else 0) + (if (ctxVisible) dp(38f) else 0)
+        val desiredTopMargin = dp(52f) + if (ctxVisible) dp(38f) else 0
         val lp = contentContainer.layoutParams as? FrameLayout.LayoutParams
         if (lp != null && lp.topMargin != desiredTopMargin) {
             lp.topMargin = desiredTopMargin
@@ -1121,6 +1128,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         if (!::progressView.isInitialized) return
         if (isSearchMode) {
             searchPromptBar.visibility = View.GONE
+            if (::homeTabContainer.isInitialized) homeTabContainer.visibility = View.GONE
             if (::libraryNavBar.isInitialized) libraryNavBar.visibility = View.GONE
             filterBar.visibility = View.VISIBLE
             homePullRefreshLayout.visibility = View.GONE
@@ -1133,6 +1141,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             retryButton.visibility = if (showEmptyOrError && currentQuery.isNotBlank() && searchStatusMessage == LocaleController.getString(R.string.YtMusicLoadError)) View.VISIBLE else View.GONE
         } else {
             searchPromptBar.visibility = View.VISIBLE
+            if (::homeTabContainer.isInitialized) homeTabContainer.visibility = View.VISIBLE
             if (::libraryNavBar.isInitialized) {
                 val loggedIn = YtMusicCredentialStore.hasCredentials(currentAccount)
                 libraryNavBar.visibility = if (loggedIn) View.VISIBLE else View.GONE
