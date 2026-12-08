@@ -70,6 +70,11 @@ public final class YtMusicHooks {
         return null;
     }
 
+    @Nullable
+    public static BaseFragment createSettingsFragment() {
+        return null;
+    }
+
     @DrawableRes
     public static int getDrawerIconRes() {
         return 0;

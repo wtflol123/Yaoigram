@@ -43,6 +43,8 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ytmusic.YtMusicHooks;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.BasePermissionsActivity;
 import org.telegram.ui.Cells.SettingsSearchCell;
@@ -86,6 +88,7 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
     private int translatorRow;
     private int chatRow;
     private int pluginsRow;
+    private int ytMusicRow;
     private int passcodeRow;
     private int experimentRow;
     private int categoriesEndRow;
@@ -107,6 +110,11 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
             pluginsRow = addRow();
         } else {
             pluginsRow = -1;
+        }
+        if (YtMusicHooks.isEnabled()) {
+            ytMusicRow = addRow();
+        } else {
+            ytMusicRow = -1;
         }
         if (!PasscodeHelper.isSettingsHidden()) {
             passcodeRow = addRow();
@@ -408,6 +416,11 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
             presentFragment(new NekoAyuMomentsSettingsActivity());
         } else if (position == pluginsRow) {
             presentFragment(new PluginsActivity());
+        } else if (position == ytMusicRow) {
+            BaseFragment ytSettings = YtMusicHooks.createSettingsFragment();
+            if (ytSettings != null) {
+                presentFragment(ytSettings);
+            }
         } else if (position == passcodeRow) {
             presentFragment(new NekoPasscodeSettingsActivity());
         } else if (position == experimentRow) {
@@ -454,6 +467,8 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
                         textCell.setTextAndIcon(getString(R.string.TranslatorSettings), R.drawable.ic_translate, true);
                     } else if (position == pluginsRow) {
                         textCell.setTextAndIcon(getString(R.string.Plugins), R.drawable.msg_plugins, true);
+                    } else if (position == ytMusicRow) {
+                        textCell.setTextAndIcon(getString(R.string.YtMusic), YtMusicHooks.getDrawerIconRes(), true);
                     } else if (position == passcodeRow) {
                         textCell.setTextAndIcon(getString(R.string.PasscodeNeko), R.drawable.msg_permissions, true);
                     } else if (position == experimentRow) {
@@ -473,7 +488,7 @@ public class NekoSettingsActivity extends BaseNekoSettingsActivity {
         public int getItemViewType(int position) {
             if (position == categoriesEndRow || position == cloudSyncEndRow) {
                 return TYPE_SHADOW;
-            } else if (position == chatRow || position == generalRow || position == appearanceRow || position == ayuMomentsRow || position == pluginsRow || position == passcodeRow || position == experimentRow || position == cloudSyncRow || position == translatorRow || position == aboutRow) {
+            } else if (position == chatRow || position == generalRow || position == appearanceRow || position == ayuMomentsRow || position == pluginsRow || position == ytMusicRow || position == passcodeRow || position == experimentRow || position == cloudSyncRow || position == translatorRow || position == aboutRow) {
                 return TYPE_TEXT;
             }
             return TYPE_SHADOW;
