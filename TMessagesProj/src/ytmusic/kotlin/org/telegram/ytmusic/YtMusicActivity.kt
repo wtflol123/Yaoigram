@@ -111,8 +111,17 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private var suppressSuggestionsOnTextChange = false
     private var searchFieldFocusWired = false
 
+    private val credsListener = Runnable {
+        AndroidUtilities.runOnUIThread {
+            if (!isSearchMode && ::homeListView.isInitialized) {
+                loadHomeFeed(forceRefresh = true, fromPullRefresh = false)
+            }
+        }
+    }
+
     override fun onFragmentCreate(): Boolean {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        YtMusicCredentialStore.addChangeListener(credsListener)
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingDidStart)
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingPlayStateChanged)
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingDidReset)
@@ -121,6 +130,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     }
 
     override fun onFragmentDestroy() {
+        YtMusicCredentialStore.removeChangeListener(credsListener)
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidStart)
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingPlayStateChanged)
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidReset)

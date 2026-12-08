@@ -125,6 +125,20 @@ internal data class YtRadioPage(
     val continuation: String? = null,
 )
 
+internal data class YtAccountInfo(
+    val displayName: String,
+    val channelHandle: String? = null,
+    val avatarUrl: String? = null,
+)
+
+internal data class YtBrandAccount(
+    val name: String,
+    val subtitle: String? = null,
+    val avatarUrl: String? = null,
+    val pageId: String?,
+    val isSelected: Boolean = false,
+)
+
 internal sealed interface YtSearchSuggestion {
     data class Query(
         val text: String,
@@ -194,6 +208,7 @@ internal data class InnerTubeContext(
     @Serializable
     data class User(
         val lockedSafetyMode: Boolean = false,
+        val onBehalfOfUser: String? = null,
     )
 }
 
