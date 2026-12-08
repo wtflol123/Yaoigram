@@ -114,6 +114,11 @@ public final class YtMusicHooks {
         return new YtMusicActivity();
     }
 
+    @Nullable
+    public static BaseFragment createSettingsFragment() {
+        return new YtMusicSettingsActivity();
+    }
+
     @DrawableRes
     public static int getDrawerIconRes() {
         return R.drawable.search_music;
