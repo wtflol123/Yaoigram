@@ -198,6 +198,13 @@ internal class YtMusicDetailActivity private constructor(
                         queue = tracks,
                         position = row.trackIndex,
                         currentAccount = currentAccount,
+                        ownedPlaylistId = if (albumDetail?.isOwned == true) albumDetail?.playlistId else null,
+                        onTrackRemoved = { removedIdx ->
+                            if (removedIdx in tracks.indices) {
+                                tracks.removeAt(removedIdx)
+                                rebuildRows()
+                            }
+                        },
                         onRadioJobStarted = {
                             radioJob?.cancel()
                             radioJob = it
@@ -681,6 +688,13 @@ internal class YtMusicDetailActivity private constructor(
                             queue = tracks,
                             position = row.trackIndex,
                             currentAccount = currentAccount,
+                            ownedPlaylistId = if (albumDetail?.isOwned == true) albumDetail?.playlistId else null,
+                            onTrackRemoved = { removedIdx ->
+                                if (removedIdx in tracks.indices) {
+                                    tracks.removeAt(removedIdx)
+                                    rebuildRows()
+                                }
+                            },
                             onRadioJobStarted = {
                                 radioJob?.cancel()
                                 radioJob = it
@@ -721,9 +735,11 @@ internal class YtMusicDetailActivity private constructor(
         private val subtitleView: TextView
         private val metaView: TextView
         private val actionsRow: LinearLayout
+        private var savedState = false
         private val playAllBtn: TextView
         private val shuffleBtn: TextView
         private val playNextBtn: TextView
+        private val saveBtn: TextView
 
         init {
             orientation = VERTICAL
@@ -771,11 +787,37 @@ internal class YtMusicDetailActivity private constructor(
             playNextBtn = createActionPill(context, LocaleController.getString(R.string.YtMusicPlayNext), R.drawable.msg_forward, primary = false) {
                 YtMusicPlayback.playNextTracks(this@YtMusicDetailActivity, tracks, currentAccount) { onPlaybackUpdated() }
             }
+            saveBtn = createActionPill(context, LocaleController.getString(R.string.YtMusicSaveToLibrary), R.drawable.msg_add, primary = false) {
+                val pid = albumDetail?.playlistId ?: return@createActionPill
+                val targetSave = !savedState
+                savedState = targetSave
+                updateSaveBtnLabel()
+                scope?.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            InnerTubeClient.setPlaylistOrAlbumSaved(pid, targetSave)
+                        }
+                        albumDetail = albumDetail?.copy(isSaved = targetSave)
+                    } catch (e: Exception) {
+                        FileLog.e("YtMusicDetailActivity save toggle failed", e)
+                        savedState = !targetSave
+                        updateSaveBtnLabel()
+                        BulletinFactory.of(this@YtMusicDetailActivity)
+                            .createErrorBulletin(LocaleController.getString(R.string.YtMusicActionFailed))
+                            .show()
+                    }
+                }
+            }
 
             actionsRow.addView(playAllBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0f, 0f, 8f, 0f))
             actionsRow.addView(shuffleBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0f, 0f, 8f, 0f))
-            actionsRow.addView(playNextBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36))
-            addView(actionsRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 14f, 0f, 4f))
+            actionsRow.addView(playNextBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0f, 0f, 8f, 0f))
+            actionsRow.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36))
+            val actionsScroll = android.widget.HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(actionsRow, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+            }
+            addView(actionsScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 14f, 0f, 4f))
         }
 
         private fun createActionPill(
@@ -860,6 +902,12 @@ internal class YtMusicDetailActivity private constructor(
 
             actionsRow.visibility = if (tracks.isNotEmpty()) VISIBLE else GONE
             playNextBtn.visibility = if (!isArtist && tracks.isNotEmpty()) VISIBLE else GONE
+            val canSave = !isArtist && albumDetail?.isOwned == false && !albumDetail?.playlistId.isNullOrBlank() && YtMusicCredentialStore.hasCredentials(currentAccount)
+            saveBtn.visibility = if (canSave) VISIBLE else GONE
+            if (canSave) {
+                savedState = albumDetail?.isSaved == true
+                updateSaveBtnLabel()
+            }
 
             titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
             subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
@@ -867,6 +915,13 @@ internal class YtMusicDetailActivity private constructor(
             stylePill(playAllBtn)
             stylePill(shuffleBtn)
             stylePill(playNextBtn)
+            stylePill(saveBtn)
+        }
+
+        private fun updateSaveBtnLabel() {
+            saveBtn.text = LocaleController.getString(
+                if (savedState) R.string.YtMusicRemoveFromLibrary else R.string.YtMusicSaveToLibrary,
+            )
         }
     }
 }

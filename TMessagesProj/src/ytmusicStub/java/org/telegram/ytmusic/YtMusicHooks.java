@@ -82,6 +82,29 @@ public final class YtMusicHooks {
     public static void onAccountLogout(int account) {
     }
 
+    public static boolean isLoggedIn(int account) {
+        return false;
+    }
+
+    public static boolean isTrackLiked(@Nullable MessageObject messageObject) {
+        return false;
+    }
+
+    public static void toggleLikeTrack(@Nullable BaseFragment fragment, @Nullable MessageObject messageObject) {
+    }
+
+    public static void showAddToPlaylist(@Nullable BaseFragment fragment, @Nullable MessageObject messageObject) {
+    }
+
+    public static void onPlaybackTrackingStart(@Nullable MessageObject messageObject) {
+    }
+
+    public static void onPlaybackTrackingProgress(@Nullable MessageObject messageObject, boolean isPaused) {
+    }
+
+    public static void onPlaybackTrackingStop() {
+    }
+
     @Nullable
     public static BaseFragment createFragment() {
         return null;

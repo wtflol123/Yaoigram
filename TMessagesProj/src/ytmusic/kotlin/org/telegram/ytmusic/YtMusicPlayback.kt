@@ -147,6 +147,8 @@ internal object YtMusicPlayback {
         queue: List<YtTrack>,
         position: Int,
         currentAccount: Int,
+        ownedPlaylistId: String? = null,
+        onTrackRemoved: ((Int) -> Unit)? = null,
         onRadioJobStarted: ((Job?) -> Unit)? = null,
         onPlaybackChanged: (() -> Unit)? = null,
     ) {
@@ -169,7 +171,180 @@ internal object YtMusicPlayback {
             val job = startRadio(fragment, scope, track, currentAccount, onPlaybackChanged)
             onRadioJobStarted?.invoke(job)
         }
+        if (YtMusicCredentialStore.hasCredentials(currentAccount)) {
+            val liked = InnerTubeClient.isTrackLiked(track.videoId)
+            val likeLabel = LocaleController.getString(if (liked) R.string.YtMusicUnlike else R.string.YtMusicLike)
+            val likeIcon = if (liked) R.drawable.msg_reactions_filled else R.drawable.msg_reactions
+            options.add(likeIcon, likeLabel) {
+                options.dismiss()
+                toggleLikeTrack(fragment, scope, track)
+            }
+            options.add(R.drawable.msg_add, LocaleController.getString(R.string.YtMusicAddToPlaylist)) {
+                options.dismiss()
+                showAddToPlaylistDialog(fragment, scope, track)
+            }
+            if (!ownedPlaylistId.isNullOrBlank() && !track.setVideoId.isNullOrBlank()) {
+                options.add(R.drawable.msg_delete, LocaleController.getString(R.string.YtMusicRemoveFromPlaylist)) {
+                    options.dismiss()
+                    removeFromPlaylist(fragment, scope, ownedPlaylistId, track, position, onTrackRemoved)
+                }
+            }
+        }
         options.show()
+    }
+
+    fun toggleLikeTrack(
+        fragment: BaseFragment?,
+        scope: CoroutineScope?,
+        track: YtTrack,
+        onComplete: ((Boolean) -> Unit)? = null,
+    ) {
+        val targetLike = !InnerTubeClient.isTrackLiked(track.videoId)
+        val launchScope = scope ?: CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
+        launchScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    InnerTubeClient.setTrackLiked(track.videoId, targetLike)
+                }
+                onComplete?.invoke(targetLike)
+                if (fragment != null) {
+                    val msg = LocaleController.getString(if (targetLike) R.string.YtMusicLike else R.string.YtMusicUnlike)
+                    BulletinFactory.of(fragment).createSimpleBulletin(R.raw.saved_messages, msg).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                FileLog.e("YtMusicPlayback toggleLikeTrack failed", e)
+                onComplete?.invoke(!targetLike)
+                if (fragment != null) {
+                    BulletinFactory.of(fragment)
+                        .createErrorBulletin(LocaleController.getString(R.string.YtMusicActionFailed))
+                        .show()
+                }
+            }
+        }
+    }
+
+    fun showAddToPlaylistDialog(
+        fragment: BaseFragment,
+        scope: CoroutineScope?,
+        track: YtTrack,
+    ) {
+        val ctx = fragment.parentActivity ?: return
+        val launchScope = scope ?: CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
+        launchScope.launch {
+            try {
+                val targets = withContext(Dispatchers.IO) {
+                    InnerTubeClient.getAddToPlaylistTargets(track.videoId)
+                }
+                val labels = ArrayList<CharSequence>(targets.size + 1)
+                labels.add("+ ${LocaleController.getString(R.string.YtMusicCreatePlaylist)}")
+                for (t in targets) {
+                    labels.add(t.title)
+                }
+                org.telegram.ui.ActionBar.AlertDialog.Builder(ctx)
+                    .setTitle(LocaleController.getString(R.string.YtMusicAddToPlaylist))
+                    .setItems(labels.toTypedArray()) { _, which ->
+                        if (which == 0) {
+                            showCreatePlaylistDialog(fragment, launchScope, track.videoId)
+                        } else {
+                            val selected = targets[which - 1]
+                            launchScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        InnerTubeClient.addVideoToPlaylist(selected.playlistId, track.videoId)
+                                    }
+                                    BulletinFactory.of(fragment)
+                                        .createSimpleBulletin(R.raw.saved_messages, LocaleController.getString(R.string.YtMusicAddedToPlaylist))
+                                        .show()
+                                } catch (e: Exception) {
+                                    FileLog.e("YtMusicPlayback addToPlaylist failed", e)
+                                    BulletinFactory.of(fragment)
+                                        .createErrorBulletin(LocaleController.getString(R.string.YtMusicActionFailed))
+                                        .show()
+                                }
+                            }
+                        }
+                    }
+                    .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                    .show()
+            } catch (e: Exception) {
+                FileLog.e("YtMusicPlayback getAddToPlaylistTargets failed", e)
+                BulletinFactory.of(fragment)
+                    .createErrorBulletin(LocaleController.getString(R.string.YtMusicActionFailed))
+                    .show()
+            }
+        }
+    }
+
+    fun showCreatePlaylistDialog(
+        fragment: BaseFragment,
+        scope: CoroutineScope,
+        initialVideoId: String? = null,
+    ) {
+        val ctx = fragment.parentActivity ?: return
+        val input = android.widget.EditText(ctx).apply {
+            hint = LocaleController.getString(R.string.YtMusicPlaylistName)
+            setSingleLine(true)
+        }
+        val container = android.widget.FrameLayout(ctx).apply {
+            val pad = org.telegram.messenger.AndroidUtilities.dp(20f)
+            setPadding(pad, org.telegram.messenger.AndroidUtilities.dp(8f), pad, 0)
+            addView(input)
+        }
+        org.telegram.ui.ActionBar.AlertDialog.Builder(ctx)
+            .setTitle(LocaleController.getString(R.string.YtMusicCreatePlaylist))
+            .setView(container)
+            .setPositiveButton(LocaleController.getString(R.string.Create)) { _, _ ->
+                val title = input.text?.toString()?.trim().orEmpty()
+                if (title.isNotEmpty()) {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                InnerTubeClient.createPlaylist(title, initialVideoId)
+                            }
+                            BulletinFactory.of(fragment)
+                                .createSimpleBulletin(R.raw.saved_messages, LocaleController.getString(R.string.YtMusicPlaylistCreated))
+                                .show()
+                        } catch (e: Exception) {
+                            FileLog.e("YtMusicPlayback createPlaylist failed", e)
+                            BulletinFactory.of(fragment)
+                                .createErrorBulletin(LocaleController.getString(R.string.YtMusicActionFailed))
+                                .show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+            .show()
+    }
+
+    private fun removeFromPlaylist(
+        fragment: BaseFragment,
+        scope: CoroutineScope?,
+        playlistId: String,
+        track: YtTrack,
+        position: Int,
+        onTrackRemoved: ((Int) -> Unit)?,
+    ) {
+        val setVideoId = track.setVideoId ?: return
+        val launchScope = scope ?: CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
+        launchScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    InnerTubeClient.removeVideoFromPlaylist(playlistId, track.videoId, setVideoId)
+                }
+                onTrackRemoved?.invoke(position)
+                BulletinFactory.of(fragment)
+                    .createSimpleBulletin(R.raw.saved_messages, LocaleController.getString(R.string.YtMusicRemovedFromPlaylist))
+                    .show()
+            } catch (e: Exception) {
+                FileLog.e("YtMusicPlayback removeFromPlaylist failed", e)
+                BulletinFactory.of(fragment)
+                    .createErrorBulletin(LocaleController.getString(R.string.YtMusicActionFailed))
+                    .show()
+            }
+        }
     }
 
     fun openItem(
@@ -216,6 +391,85 @@ internal object YtMusicPlayback {
                         thumbnailUrl = item.largeThumbnailUrl ?: item.thumbnailUrl,
                     ),
                 )
+            }
+        }
+    }
+}
+
+internal object YtMusicPlaybackTracker {
+
+    private val scope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private var activeJob: Job? = null
+    @Volatile
+    private var currentVideoId: String? = null
+    @Volatile
+    private var currentTracking: YtPlaybackTracking? = null
+    @Volatile
+    private var lastWatchtimePingMs: Long = 0L
+
+    fun onTrackStarted(videoId: String?, account: Int) {
+        if (videoId.isNullOrBlank()) return
+        if (!YtMusicSettings.isHistoryReportingEnabled() || !YtMusicCredentialStore.hasCredentials(account)) {
+            onTrackStopped()
+            return
+        }
+        if (currentVideoId == videoId && currentTracking != null) return
+        activeJob?.cancel()
+        currentVideoId = videoId
+        currentTracking = null
+        lastWatchtimePingMs = System.currentTimeMillis()
+        activeJob = scope.launch {
+            try {
+                val tracking = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    InnerTubeClient.fetchPlaybackTracking(videoId)
+                } ?: return@launch
+                if (currentVideoId != videoId) return@launch
+                currentTracking = tracking
+                tracking.playbackUrl?.let { url ->
+                    kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                        InnerTubeClient.pingTrackingUrl(url)
+                    }
+                }
+            } catch (_: CancellationException) {
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun onTrackProgress(videoId: String?, isPaused: Boolean, account: Int) {
+        if (isPaused || videoId.isNullOrBlank() || videoId != currentVideoId) return
+        if (!YtMusicSettings.isHistoryReportingEnabled() || !YtMusicCredentialStore.hasCredentials(account)) return
+        val tracking = currentTracking ?: return
+        val watchUrl = tracking.watchtimeUrl ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastWatchtimePingMs < 30_000L) return
+        lastWatchtimePingMs = now
+        scope.launch {
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    InnerTubeClient.pingTrackingUrl(watchUrl)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun onTrackStopped() {
+        val tracking = currentTracking
+        val videoId = currentVideoId
+        activeJob?.cancel()
+        activeJob = null
+        currentVideoId = null
+        currentTracking = null
+        if (videoId != null && tracking?.watchtimeUrl != null && YtMusicSettings.isHistoryReportingEnabled()) {
+            val watchUrl = tracking.watchtimeUrl
+            scope.launch {
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                        InnerTubeClient.pingTrackingUrl(watchUrl)
+                    }
+                } catch (_: Exception) {
+                }
             }
         }
     }

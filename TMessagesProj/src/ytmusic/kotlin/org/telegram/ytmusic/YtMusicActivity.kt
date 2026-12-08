@@ -89,6 +89,10 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private var settingsItem: ActionBarMenuItem? = null
 
     private var isSearchMode = false
+    private var isLibraryTab = false
+    private var activeLibraryTab = YtLibraryTab.LIKED_SONGS
+    private lateinit var libraryNavBar: android.widget.HorizontalScrollView
+    private val libraryChipViews = ArrayList<Pair<TextView, YtLibraryTab?>>()
     private var isLoadingHome = false
     private var isLoadingMoreHome = false
     private var homeMoreError = false
@@ -236,6 +240,12 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
 
         buildFilterBar(context)
         rootLayout.addView(filterBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 52, Gravity.TOP))
+
+        buildLibraryNavBar(context)
+        rootLayout.addView(
+            libraryNavBar,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.TOP, 0f, 52f, 0f, 0f),
+        )
 
         contentContainer = FrameLayout(context)
         rootLayout.addView(
@@ -515,10 +525,82 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         updateContentTopMargin()
     }
 
+    private fun buildLibraryNavBar(context: Context) {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
+        }
+        libraryChipViews.clear()
+        val entries: List<Pair<String, YtLibraryTab?>> = listOf(
+            LocaleController.getString(R.string.YtMusicHome) to null,
+            LocaleController.getString(R.string.YtMusicLikedSongs) to YtLibraryTab.LIKED_SONGS,
+            LocaleController.getString(R.string.YtMusicPlaylists) to YtLibraryTab.PLAYLISTS,
+            LocaleController.getString(R.string.YtMusicAlbums) to YtLibraryTab.ALBUMS,
+            LocaleController.getString(R.string.YtMusicArtists) to YtLibraryTab.ARTISTS,
+            LocaleController.getString(R.string.YtMusicHistory) to YtLibraryTab.HISTORY,
+        )
+        for ((label, tab) in entries) {
+            val chip = TextView(context).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                typeface = AndroidUtilities.bold()
+                gravity = Gravity.CENTER
+                setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+                setOnClickListener {
+                    if (tab == null) {
+                        if (isLibraryTab) {
+                            isLibraryTab = false
+                            updateLibraryChipsStyle()
+                            loadHomeFeed(forceRefresh = false, fromPullRefresh = false)
+                        }
+                    } else {
+                        if (!isLibraryTab || activeLibraryTab != tab) {
+                            isLibraryTab = true
+                            activeLibraryTab = tab
+                            updateLibraryChipsStyle()
+                            loadHomeFeed(forceRefresh = false, fromPullRefresh = false)
+                        }
+                    }
+                }
+            }
+            libraryChipViews.add(chip to tab)
+            row.addView(chip, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 32, 0f, 0f, 8f, 0f))
+        }
+        libraryNavBar = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT))
+        }
+        updateLibraryChipsStyle()
+    }
+
+    private fun updateLibraryChipsStyle() {
+        for ((chip, tab) in libraryChipViews) {
+            val selected = if (tab == null) !isLibraryTab else (isLibraryTab && activeLibraryTab == tab)
+            val bgColor = if (selected) {
+                getThemedColor(Theme.key_featuredStickers_addButton)
+            } else {
+                getThemedColor(Theme.key_windowBackgroundGray)
+            }
+            val textColor = if (selected) {
+                getThemedColor(Theme.key_featuredStickers_buttonText)
+            } else {
+                getThemedColor(Theme.key_windowBackgroundWhiteBlackText)
+            }
+            chip.background = Theme.createSimpleSelectorRoundRectDrawable(
+                dp(16f),
+                bgColor,
+                getThemedColor(Theme.key_listSelector),
+            )
+            chip.setTextColor(textColor)
+        }
+    }
+
     private fun updateContentTopMargin() {
         if (!::contentContainer.isInitialized) return
         val ctxVisible = fragmentContextView?.visibility == View.VISIBLE
-        val desiredTopMargin = dp(52f) + if (ctxVisible) dp(38f) else 0
+        val libBarVisible = ::libraryNavBar.isInitialized && libraryNavBar.visibility == View.VISIBLE
+        val desiredTopMargin = dp(52f) + (if (libBarVisible) dp(44f) else 0) + (if (ctxVisible) dp(38f) else 0)
         val lp = contentContainer.layoutParams as? FrameLayout.LayoutParams
         if (lp != null && lp.topMargin != desiredTopMargin) {
             lp.topMargin = desiredTopMargin
@@ -560,6 +642,32 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
 
     private fun showSearchHistory() {
         if (!isSearchMode || !::suggestionsListView.isInitialized) return
+        pendingSuggestionsQuery = ""
+        if (YtMusicCredentialStore.hasCredentials(currentAccount)) {
+            scope?.launch {
+                val serverHistory = try {
+                    withContext(Dispatchers.IO) {
+                        InnerTubeClient.getSearchSuggestions("")
+                    }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                val liveQuery = searchItem?.searchField?.text?.toString()?.trim().orEmpty()
+                if (!isSearchMode || liveQuery.isNotEmpty() || pendingSuggestionsQuery.isNotEmpty()) return@launch
+                suggestions.clear()
+                if (serverHistory.isNotEmpty()) {
+                    suggestions.addAll(serverHistory)
+                } else {
+                    for (q in YtMusicSearchHistory.getHistory(currentAccount)) {
+                        suggestions.add(YtSearchSuggestion.Query(text = q, query = q, isHistory = true))
+                    }
+                }
+                showingHistory = true
+                suggestionsAdapter.notifyDataSetChanged()
+                suggestionsListView.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+            }
+            return
+        }
         val history = YtMusicSearchHistory.getHistory(currentAccount)
         suggestions.clear()
         for (q in history) {
@@ -700,7 +808,11 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     }
 
     private fun loadHomeFeed(forceRefresh: Boolean, fromPullRefresh: Boolean) {
-        if (!forceRefresh) {
+        if (isLibraryTab && !YtMusicCredentialStore.hasCredentials(currentAccount)) {
+            isLibraryTab = false
+            updateLibraryChipsStyle()
+        }
+        if (!forceRefresh && !isLibraryTab) {
             val cached = InnerTubeClient.getCachedHomeFeed()
             if (cached != null) {
                 homeShelves.clear()
@@ -729,11 +841,17 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         isLoadingHome = !fromPullRefresh || homeShelves.isEmpty()
         renderActiveMode()
 
+        val loadLibrary = isLibraryTab
+        val libBrowseId = activeLibraryTab.browseId
         var jobRef: Job? = null
         jobRef = scope?.launch(start = CoroutineStart.LAZY) {
             try {
                 val feed = withContext(Dispatchers.IO) {
-                    InnerTubeClient.browseHome(continuation = null, forceRefresh = forceRefresh)
+                    if (loadLibrary) {
+                        InnerTubeClient.browseLibrary(libBrowseId, continuation = null, forceRefresh = forceRefresh)
+                    } else {
+                        InnerTubeClient.browseHome(continuation = null, forceRefresh = forceRefresh)
+                    }
                 }
                 if (homeJob !== jobRef) return@launch
                 homeShelves.clear()
@@ -814,7 +932,11 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         jobRef = scope?.launch(start = CoroutineStart.LAZY) {
             try {
                 val feed = withContext(Dispatchers.IO) {
-                    InnerTubeClient.browseHome(continuation = token, forceRefresh = false)
+                    if (isLibraryTab && YtMusicCredentialStore.hasCredentials(currentAccount)) {
+                        InnerTubeClient.browseLibrary(activeLibraryTab.browseId, continuation = token, forceRefresh = false)
+                    } else {
+                        InnerTubeClient.browseHome(continuation = token, forceRefresh = false)
+                    }
                 }
                 if (homeMoreJob !== jobRef) return@launch
                 val prevSize = homeShelves.size
@@ -827,7 +949,9 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 }
                 val next = feed.continuation
                 homeContinuationToken = if (next == token) null else next
-                InnerTubeClient.updateHomeFeedCache(ArrayList(homeShelves), homeContinuationToken)
+                if (!isLibraryTab) {
+                    InnerTubeClient.updateHomeFeedCache(ArrayList(homeShelves), homeContinuationToken)
+                }
                 isLoadingMoreHome = false
                 homeMoreError = false
                 if (::homeAdapter.isInitialized) {
@@ -997,6 +1121,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         if (!::progressView.isInitialized) return
         if (isSearchMode) {
             searchPromptBar.visibility = View.GONE
+            if (::libraryNavBar.isInitialized) libraryNavBar.visibility = View.GONE
             filterBar.visibility = View.VISIBLE
             homePullRefreshLayout.visibility = View.GONE
             searchListView.visibility = if (tracks.isEmpty()) View.INVISIBLE else View.VISIBLE
@@ -1008,6 +1133,14 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             retryButton.visibility = if (showEmptyOrError && currentQuery.isNotBlank() && searchStatusMessage == LocaleController.getString(R.string.YtMusicLoadError)) View.VISIBLE else View.GONE
         } else {
             searchPromptBar.visibility = View.VISIBLE
+            if (::libraryNavBar.isInitialized) {
+                val loggedIn = YtMusicCredentialStore.hasCredentials(currentAccount)
+                libraryNavBar.visibility = if (loggedIn) View.VISIBLE else View.GONE
+                if (!loggedIn && isLibraryTab) {
+                    isLibraryTab = false
+                }
+                updateLibraryChipsStyle()
+            }
             filterBar.visibility = View.GONE
             searchListView.visibility = View.GONE
             homePullRefreshLayout.visibility = if (homeShelves.isEmpty()) View.INVISIBLE else View.VISIBLE

@@ -58,6 +58,7 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
     private var playbackHeaderRow = -1
     private var audioQualityRow = -1
     private var autoplayRow = -1
+    private var historyReportingRow = -1
     private var playbackEndRow = -1
 
     private var dataHeaderRow = -1
@@ -113,6 +114,7 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
         playbackHeaderRow = addRow()
         audioQualityRow = addRow()
         autoplayRow = addRow()
+        historyReportingRow = addRow()
         playbackEndRow = addRow()
 
         dataHeaderRow = addRow()
@@ -171,6 +173,11 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
             autoplayRow -> {
                 val next = !YtMusicSettings.isAutoplayEnabled()
                 YtMusicSettings.setAutoplayEnabled(next)
+                (view as? TextCheckCell)?.setChecked(next)
+            }
+            historyReportingRow -> {
+                val next = !YtMusicSettings.isHistoryReportingEnabled()
+                YtMusicSettings.setHistoryReportingEnabled(next)
                 (view as? TextCheckCell)?.setChecked(next)
             }
             clearHistoryRow -> {
@@ -349,8 +356,15 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
                 }
                 TYPE_CHECK -> {
                     val cell = holder.itemView as TextCheckCell
-                    if (position == autoplayRow) {
-                        cell.setTextAndCheck("Autoplay", YtMusicSettings.isAutoplayEnabled(), false)
+                    when (position) {
+                        autoplayRow -> cell.setTextAndCheck("Autoplay", YtMusicSettings.isAutoplayEnabled(), true)
+                        historyReportingRow -> cell.setTextAndValueAndCheck(
+                            LocaleController.getString(R.string.YtMusicHistoryReporting),
+                            LocaleController.getString(R.string.YtMusicHistoryReportingDesc),
+                            YtMusicSettings.isHistoryReportingEnabled(),
+                            true,
+                            false,
+                        )
                     }
                 }
                 TYPE_TEXT -> {
@@ -381,7 +395,7 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
             accountHeaderRow, playbackHeaderRow, dataHeaderRow -> TYPE_HEADER
             accountProfileRow -> TYPE_ACCOUNT_CARD
             brandAccountRow, audioQualityRow -> TYPE_SETTINGS
-            autoplayRow -> TYPE_CHECK
+            autoplayRow, historyReportingRow -> TYPE_CHECK
             signInRow, signOutRow, clearHistoryRow, clearCacheRow -> TYPE_TEXT
             accountEndRow, playbackEndRow -> TYPE_SHADOW
             else -> TYPE_SHADOW

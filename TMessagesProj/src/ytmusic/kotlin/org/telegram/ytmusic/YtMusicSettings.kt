@@ -21,6 +21,7 @@ internal object YtMusicSettings {
     private const val PREFS_NAME = "ytmusic_prefs"
     private const val KEY_AUTOPLAY = "autoplay_enabled"
     private const val KEY_AUDIO_QUALITY = "audio_quality"
+    private const val KEY_HISTORY_REPORTING = "history_reporting_enabled"
 
     private fun prefs(): SharedPreferences =
         ApplicationLoader.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -29,6 +30,12 @@ internal object YtMusicSettings {
 
     fun setAutoplayEnabled(enabled: Boolean) {
         prefs().edit().putBoolean(KEY_AUTOPLAY, enabled).apply()
+    }
+
+    fun isHistoryReportingEnabled(): Boolean = prefs().getBoolean(KEY_HISTORY_REPORTING, true)
+
+    fun setHistoryReportingEnabled(enabled: Boolean) {
+        prefs().edit().putBoolean(KEY_HISTORY_REPORTING, enabled).apply()
     }
 
     fun getAudioQuality(): YtAudioQuality =
