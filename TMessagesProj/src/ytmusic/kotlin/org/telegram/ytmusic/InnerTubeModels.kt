@@ -17,6 +17,7 @@ internal data class YtTrack(
     val durationSec: Int = 0,
     val thumbnailUrl: String? = null,
     val largeThumbnailUrl: String? = null,
+    val setVideoId: String? = null,
 )
 
 internal sealed interface YtItem {
@@ -100,6 +101,28 @@ internal data class YtAlbumOrPlaylistDetail(
     val playlistId: String? = null,
     val tracks: List<YtTrack>,
     val continuation: String? = null,
+    val isOwned: Boolean = false,
+    val isSaved: Boolean = false,
+)
+
+internal enum class YtLibraryTab(val browseId: String) {
+    LIKED_SONGS("FEmusic_liked_videos"),
+    PLAYLISTS("FEmusic_liked_playlists"),
+    ALBUMS("FEmusic_liked_albums"),
+    ARTISTS("FEmusic_library_corpus_track_artists"),
+    HISTORY("FEmusic_history"),
+}
+
+internal data class YtPlaylistTarget(
+    val playlistId: String,
+    val title: String,
+    val thumbnailUrl: String? = null,
+    val containsVideo: Boolean = false,
+)
+
+internal data class YtPlaybackTracking(
+    val playbackUrl: String? = null,
+    val watchtimeUrl: String? = null,
 )
 
 internal data class YtArtistDetail(

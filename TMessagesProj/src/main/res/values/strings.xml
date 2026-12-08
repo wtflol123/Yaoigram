@@ -11697,4 +11697,25 @@
     <string name="YtMusicTabAll">All</string>
     <string name="YtMusicTabSongs">Songs</string>
     <string name="YtMusicTabVideos">Videos</string>
+    <string name="YtMusicHome">Home</string>
+    <string name="YtMusicLibrary">Library</string>
+    <string name="YtMusicLikedSongs">Liked Music</string>
+    <string name="YtMusicPlaylists">Playlists</string>
+    <string name="YtMusicAlbums">Albums</string>
+    <string name="YtMusicArtists">Artists</string>
+    <string name="YtMusicHistory">History</string>
+    <string name="YtMusicLike">Like</string>
+    <string name="YtMusicUnlike">Unlike</string>
+    <string name="YtMusicAddToPlaylist">Add to playlist</string>
+    <string name="YtMusicRemoveFromPlaylist">Remove from playlist</string>
+    <string name="YtMusicCreatePlaylist">Create playlist</string>
+    <string name="YtMusicPlaylistName">Playlist name</string>
+    <string name="YtMusicSaveToLibrary">Save to library</string>
+    <string name="YtMusicRemoveFromLibrary">Remove from library</string>
+    <string name="YtMusicActionFailed">Action failed</string>
+    <string name="YtMusicAddedToPlaylist">Added to playlist</string>
+    <string name="YtMusicRemovedFromPlaylist">Removed from playlist</string>
+    <string name="YtMusicPlaylistCreated">Playlist created</string>
+    <string name="YtMusicHistoryReporting">History reporting</string>
+    <string name="YtMusicHistoryReportingDesc">Report playback to YouTube Music history and recommendations</string>
 </resources>

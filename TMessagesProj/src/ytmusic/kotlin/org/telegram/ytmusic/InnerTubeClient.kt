@@ -7,10 +7,18 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -132,6 +140,7 @@ internal object InnerTubeClient {
 
     private const val HOME_BROWSE_ID = "FEmusic_home"
     private const val HOME_CACHE_TTL_MS = 5 * 60_000L
+    private const val LIBRARY_CACHE_TTL_MS = 2 * 60_000L
 
     private class HttpStatusException(val statusCode: Int, message: String) : IOException(message)
 
@@ -146,6 +155,7 @@ internal object InnerTubeClient {
 
     private val homeCacheLock = Any()
     private val homeFeedCache = HashMap<HomeCacheKey, YtHomeFeed>()
+    private val libraryFeedCache = HashMap<String, YtHomeFeed>()
 
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
@@ -176,8 +186,10 @@ internal object InnerTubeClient {
         lyricsCache.clear()
         searchSuggestionsCache.evictAll()
         cachedVisitorData = null
+        likedVideoIdsByAccount.clear()
         synchronized(homeCacheLock) {
             homeFeedCache.clear()
+            libraryFeedCache.clear()
         }
     }
 
@@ -185,12 +197,22 @@ internal object InnerTubeClient {
         synchronized(homeCacheLock) {
             homeFeedCache.remove(HomeCacheKey(account, false))
             homeFeedCache.remove(HomeCacheKey(account, true))
+            val prefix = "$account:"
+            libraryFeedCache.keys.removeAll { it.startsWith(prefix) }
+        }
+    }
+
+    fun invalidateLibraryCaches(account: Int = UserConfig.selectedAccount) {
+        synchronized(homeCacheLock) {
+            val prefix = "$account:"
+            libraryFeedCache.keys.removeAll { it.startsWith(prefix) }
         }
     }
 
     @JvmStatic
     fun onAccountLogout(account: Int) {
         invalidateHomeFeedCache(account)
+        likedVideoIdsByAccount.remove(account)
         clearCaches()
     }
 
@@ -200,6 +222,223 @@ internal object InnerTubeClient {
 
     fun clearStreamCache() {
         streamCache.clear()
+    }
+
+    private val likedVideoIdsByAccount = ConcurrentHashMap<Int, MutableSet<String>>()
+
+    private fun likedSetFor(account: Int = UserConfig.selectedAccount): MutableSet<String> =
+        likedVideoIdsByAccount.computeIfAbsent(account) {
+            java.util.Collections.synchronizedSet(HashSet<String>())
+        }
+
+    fun isTrackLiked(videoId: String): Boolean =
+        likedVideoIdsByAccount[UserConfig.selectedAccount]?.contains(videoId) == true
+
+    fun browseLibrary(
+        browseId: String,
+        continuation: String? = null,
+        forceRefresh: Boolean = false,
+    ): YtHomeFeed {
+        val account = UserConfig.selectedAccount
+        val cacheKey = "$account:$browseId"
+        if (continuation.isNullOrBlank() && !forceRefresh) {
+            val cached = synchronized(homeCacheLock) { libraryFeedCache[cacheKey] }
+            if (cached != null && System.currentTimeMillis() - cached.fetchedAtMs < LIBRARY_CACHE_TTL_MS) {
+                return cached
+            }
+        }
+        val root = executeBrowse(
+            browseId = if (continuation.isNullOrBlank()) browseId else null,
+            continuation = continuation,
+        )
+        val feed = parseHomeFeed(root)
+        if (browseId == YtLibraryTab.LIKED_SONGS.browseId) {
+            val set = likedSetFor(account)
+            for (shelf in feed.shelves) {
+                for (item in shelf.items) {
+                    if (item is YtItem.Song) {
+                        set.add(item.videoId)
+                    }
+                }
+            }
+        }
+        if (continuation.isNullOrBlank()) {
+            synchronized(homeCacheLock) {
+                libraryFeedCache[cacheKey] = feed
+            }
+        }
+        return feed
+    }
+
+    fun setTrackLiked(videoId: String, like: Boolean): Boolean {
+        val endpoint = if (like) "like/like" else "like/removelike"
+        val visitorData = ensureVisitorData()
+        val ctx = json.encodeToJsonElement(InnerTubeContext.serializer(), buildContext(WEB_REMIX, visitorData))
+        val body = buildJsonObject {
+            put("context", ctx)
+            putJsonObject("target") {
+                put("videoId", videoId)
+            }
+        }
+        val url = "$API_BASE_MUSIC/$endpoint?prettyPrint=false"
+        executePost(url = url, client = WEB_REMIX, visitorData = visitorData, jsonBody = body.toString())
+        val set = likedSetFor()
+        if (like) set.add(videoId) else set.remove(videoId)
+        invalidateLibraryCaches()
+        return true
+    }
+
+    fun setPlaylistOrAlbumSaved(playlistId: String, save: Boolean): Boolean {
+        val endpoint = if (save) "like/like" else "like/removelike"
+        val visitorData = ensureVisitorData()
+        val ctx = json.encodeToJsonElement(InnerTubeContext.serializer(), buildContext(WEB_REMIX, visitorData))
+        val body = buildJsonObject {
+            put("context", ctx)
+            putJsonObject("target") {
+                put("playlistId", playlistId)
+            }
+        }
+        val url = "$API_BASE_MUSIC/$endpoint?prettyPrint=false"
+        executePost(url = url, client = WEB_REMIX, visitorData = visitorData, jsonBody = body.toString())
+        invalidateLibraryCaches()
+        return true
+    }
+
+    fun getAddToPlaylistTargets(videoId: String): List<YtPlaylistTarget> {
+        val visitorData = ensureVisitorData()
+        val ctx = json.encodeToJsonElement(InnerTubeContext.serializer(), buildContext(WEB_REMIX, visitorData))
+        val body = buildJsonObject {
+            put("context", ctx)
+            put("videoIds", buildJsonArray { add(videoId) })
+        }
+        val url = "$API_BASE_MUSIC/playlist/get_add_to_playlist?prettyPrint=false"
+        val responseText = executePost(url = url, client = WEB_REMIX, visitorData = visitorData, jsonBody = body.toString())
+        val root = json.parseToJsonElement(responseText).jsonObject
+        val contents = root["contents"]?.asArr() ?: return emptyList()
+        val targets = ArrayList<YtPlaylistTarget>()
+        for (el in contents) {
+            val renderer = el.asObj()?.get("addToPlaylistRenderer")?.asObj() ?: continue
+            val playlists = renderer["playlists"]?.asArr() ?: continue
+            for (pEl in playlists) {
+                val p = pEl.asObj()?.get("playlistAddToOptionRenderer")?.asObj() ?: continue
+                val pid = p.str("playlistId") ?: continue
+                val title = p["title"]?.asObj()?.runsText() ?: continue
+                val thumb = extractThumb(p["thumbnail"]?.asObj())
+                val contains = p.str("containsSelectedVideos") == "ALL"
+                targets.add(YtPlaylistTarget(playlistId = pid, title = title, thumbnailUrl = scaleThumb(thumb, 120), containsVideo = contains))
+            }
+        }
+        return targets
+    }
+
+    fun addVideoToPlaylist(playlistId: String, videoId: String): Boolean {
+        val visitorData = ensureVisitorData()
+        val ctx = json.encodeToJsonElement(InnerTubeContext.serializer(), buildContext(WEB_REMIX, visitorData))
+        val body = buildJsonObject {
+            put("context", ctx)
+            put("playlistId", playlistId)
+            putJsonArray("actions") {
+                addJsonObject {
+                    put("action", "ACTION_ADD_VIDEO")
+                    put("addedVideoId", videoId)
+                }
+            }
+        }
+        val url = "$API_BASE_MUSIC/browse/edit_playlist?prettyPrint=false"
+        executePost(url = url, client = WEB_REMIX, visitorData = visitorData, jsonBody = body.toString())
+        invalidateLibraryCaches()
+        return true
+    }
+
+    fun removeVideoFromPlaylist(playlistId: String, videoId: String, setVideoId: String): Boolean {
+        val visitorData = ensureVisitorData()
+        val ctx = json.encodeToJsonElement(InnerTubeContext.serializer(), buildContext(WEB_REMIX, visitorData))
+        val body = buildJsonObject {
+            put("context", ctx)
+            put("playlistId", playlistId)
+            putJsonArray("actions") {
+                addJsonObject {
+                    put("action", "ACTION_REMOVE_VIDEO")
+                    put("removedVideoId", videoId)
+                    put("setVideoId", setVideoId)
+                }
+            }
+        }
+        val url = "$API_BASE_MUSIC/browse/edit_playlist?prettyPrint=false"
+        executePost(url = url, client = WEB_REMIX, visitorData = visitorData, jsonBody = body.toString())
+        invalidateLibraryCaches()
+        return true
+    }
+
+    fun createPlaylist(title: String, initialVideoId: String? = null): String? {
+        val visitorData = ensureVisitorData()
+        val ctx = json.encodeToJsonElement(InnerTubeContext.serializer(), buildContext(WEB_REMIX, visitorData))
+        val body = buildJsonObject {
+            put("context", ctx)
+            put("title", title)
+            put("privacyStatus", "PRIVATE")
+            if (!initialVideoId.isNullOrBlank()) {
+                put("videoIds", buildJsonArray { add(initialVideoId) })
+            }
+        }
+        val url = "$API_BASE_MUSIC/playlist/create?prettyPrint=false"
+        val responseText = executePost(url = url, client = WEB_REMIX, visitorData = visitorData, jsonBody = body.toString())
+        val root = json.parseToJsonElement(responseText).jsonObject
+        invalidateLibraryCaches()
+        return root.str("playlistId")
+    }
+
+    fun fetchPlaybackTracking(videoId: String): YtPlaybackTracking? {
+        val account = UserConfig.selectedAccount
+        if (!YtMusicCredentialStore.hasCredentials(account)) return null
+        val visitorData = ensureVisitorData()
+        val reqBody = PlayerRequestBody(
+            context = buildContext(WEB_REMIX, visitorData, forceAnonymous = false),
+            videoId = videoId,
+            contentCheckOk = true,
+            racyCheckOk = true,
+            videoCheckOk = null,
+        )
+        val url = "$API_BASE_MUSIC/player?prettyPrint=false"
+        val responseText = executePost(
+            url = url,
+            client = WEB_REMIX,
+            visitorData = visitorData,
+            jsonBody = json.encodeToString(reqBody),
+            forceAnonymous = false,
+        )
+        val root = json.parseToJsonElement(responseText).jsonObject
+        val tracking = root["playbackTracking"]?.asObj() ?: return null
+        val playbackUrl = tracking["videostatsPlaybackUrl"]?.asObj()?.str("baseUrl")
+        val watchtimeUrl = tracking["videostatsWatchtimeUrl"]?.asObj()?.str("baseUrl")
+        if (playbackUrl.isNullOrBlank() && watchtimeUrl.isNullOrBlank()) return null
+        return YtPlaybackTracking(playbackUrl = playbackUrl, watchtimeUrl = watchtimeUrl)
+    }
+
+    fun pingTrackingUrl(url: String) {
+        val account = UserConfig.selectedAccount
+        val creds = YtMusicCredentialStore.load(account) ?: return
+        if (!creds.isValid) return
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .get()
+            .header("User-Agent", WEB_REMIX.userAgent)
+            .header("Origin", ORIGIN_MUSIC)
+            .header("X-Origin", ORIGIN_MUSIC)
+            .header("Cookie", creds.cookie)
+            .header("X-Goog-AuthUser", creds.authUser.ifBlank { "0" })
+        buildSapisidAuthHeader(creds.cookie, ORIGIN_MUSIC)?.let { auth ->
+            reqBuilder.header("Authorization", auth)
+        }
+        try {
+            YtHttpClient.getClient().newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    FileLog.d("YtMusic tracking ping HTTP ${resp.code}")
+                }
+            }
+        } catch (e: Exception) {
+            FileLog.d("YtMusic tracking ping failed: ${e.javaClass.simpleName}")
+        }
     }
 
     fun directClientCount(): Int = DIRECT_STREAM_CLIENTS.size
@@ -502,8 +741,10 @@ internal object InnerTubeClient {
 
     fun getSearchSuggestions(input: String): List<YtSearchSuggestion> {
         val trimmed = input.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val cacheKey = trimmed.lowercase(Locale.US)
+        val account = UserConfig.selectedAccount
+        val loggedIn = YtMusicCredentialStore.hasCredentials(account)
+        if (trimmed.isEmpty() && !loggedIn) return emptyList()
+        val cacheKey = if (trimmed.isEmpty()) "__history__:$account" else trimmed.lowercase(Locale.US)
         searchSuggestionsCache.get(cacheKey)?.let { return it }
 
         val visitorData = ensureVisitorData()
@@ -537,6 +778,7 @@ internal object InnerTubeClient {
                 val obj = itemEl.asObj() ?: continue
                 runCatching {
                     val suggestionRenderer = obj["searchSuggestionRenderer"]?.asObj()
+                        ?: obj["historySuggestionRenderer"]?.asObj()
                     if (suggestionRenderer != null) {
                         val text = suggestionRenderer["suggestion"]?.asObj()?.runsText()
                         if (!text.isNullOrBlank()) {
@@ -1212,6 +1454,7 @@ internal object InnerTubeClient {
             ?.get("musicResponsiveListItemFixedColumnRenderer")?.asObj()
             ?.get("text")?.asObj()?.runsText()
             ?.let(::parseDurationSeconds) ?: 0
+        val setVideoId = item["playlistItemData"]?.asObj()?.str("playlistSetVideoId")
         val thumb = extractThumb(item["thumbnail"]?.asObj()) ?: fallbackThumb
         val resolvedArtist = meta.artist.ifBlank { fallbackArtist?.takeIf { it.isNotBlank() } ?: "YouTube Music" }
         return YtTrack(
@@ -1222,6 +1465,7 @@ internal object InnerTubeClient {
             durationSec = if (meta.durationSec > 0) meta.durationSec else fixedDur,
             thumbnailUrl = scaleThumb(thumb, 180),
             largeThumbnailUrl = scaleThumb(thumb, 544),
+            setVideoId = setVideoId,
         )
     }
 
@@ -1750,6 +1994,17 @@ internal object InnerTubeClient {
             nextToken = extractSectionContinuationToken(trackSections)
         }
 
+        val isOwned = root["header"]?.asObj()?.get("musicEditablePlaylistDetailHeaderRenderer") != null ||
+            findPrimarySectionList(root)?.get("contents")?.asArr()?.any {
+                it.asObj()?.get("musicEditablePlaylistDetailHeaderRenderer") != null
+            } == true
+        val isSaved = headerObj?.get("buttons")?.asArr()?.any { btnEl ->
+            val btn = btnEl.asObj() ?: return@any false
+            val toggle = btn["toggleButtonRenderer"]?.asObj()
+            val likeBtn = btn["likeButtonRenderer"]?.asObj()
+            toggle?.get("isToggled")?.jsonPrimitive?.booleanOrNull == true || likeBtn?.str("likeStatus") == "LIKE"
+        } == true
+
         return YtAlbumOrPlaylistDetail(
             browseId = browseId,
             isAlbum = isAlbum,
@@ -1761,6 +2016,8 @@ internal object InnerTubeClient {
             playlistId = playlistId,
             tracks = tracks,
             continuation = nextToken,
+            isOwned = isOwned,
+            isSaved = isSaved,
         )
     }
 

@@ -158,6 +158,47 @@ public final class YtMusicHooks {
         }
     }
 
+    public static boolean isLoggedIn(int account) {
+        return YtMusicCredentialStore.INSTANCE.hasCredentials(account);
+    }
+
+    public static boolean isTrackLiked(@Nullable MessageObject messageObject) {
+        YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
+        return track != null && InnerTubeClient.INSTANCE.isTrackLiked(track.getVideoId());
+    }
+
+    public static void toggleLikeTrack(@Nullable BaseFragment fragment, @Nullable MessageObject messageObject) {
+        YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
+        if (track != null) {
+            YtMusicPlayback.INSTANCE.toggleLikeTrack(fragment, null, track, null);
+        }
+    }
+
+    public static void showAddToPlaylist(@Nullable BaseFragment fragment, @Nullable MessageObject messageObject) {
+        YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
+        if (fragment != null && track != null) {
+            YtMusicPlayback.INSTANCE.showAddToPlaylistDialog(fragment, null, track);
+        }
+    }
+
+    public static void onPlaybackTrackingStart(@Nullable MessageObject messageObject) {
+        YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
+        if (track != null && messageObject != null) {
+            YtMusicPlaybackTracker.INSTANCE.onTrackStarted(track.getVideoId(), messageObject.currentAccount);
+        }
+    }
+
+    public static void onPlaybackTrackingProgress(@Nullable MessageObject messageObject, boolean isPaused) {
+        YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
+        if (track != null && messageObject != null) {
+            YtMusicPlaybackTracker.INSTANCE.onTrackProgress(track.getVideoId(), isPaused, messageObject.currentAccount);
+        }
+    }
+
+    public static void onPlaybackTrackingStop() {
+        YtMusicPlaybackTracker.INSTANCE.onTrackStopped();
+    }
+
     @Nullable
     public static BaseFragment createFragment() {
         return new YtMusicActivity();

@@ -1790,6 +1790,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                         });
                                     }
                                     NotificationCenter.getInstance(currentPlayingMessageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingProgressDidChanged, currentPlayingMessageObject.getId(), value);
+                                    if (YtMusicHooks.isYtMusicMessage(currentPlayingMessageObject)) {
+                                        YtMusicHooks.onPlaybackTrackingProgress(currentPlayingMessageObject, false);
+                                    }
                                 } catch (Exception e) {
                                     FileLog.e(e);
                                 }
@@ -1844,6 +1847,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         playlistGlobalSearchParams = null;
         savedMusicPlaylistState = null;
         YtMusicHooks.onPlaylistReset();
+        YtMusicHooks.onPlaybackTrackingStop();
         ytRetryMessageId = 0;
         ytRetryCount = 0;
         ytConsecutiveFailures = 0;
@@ -3978,6 +3982,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (isYtMusic) {
             ArrayList<MessageObject> activeList = SharedConfig.shuffleMusic ? shuffledPlaylist : playlist;
             YtMusicHooks.onTrackPlaying(messageObject, activeList, currentPlaylistNum, isPlaylistOrderReversed());
+            YtMusicHooks.onPlaybackTrackingStart(messageObject);
+        } else {
+            YtMusicHooks.onPlaybackTrackingStop();
         }
         File file = null;
         boolean exists = false;
