@@ -418,6 +418,20 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         player.prepare();
     }
 
+    public void preparePlayerMediaSource(MediaSource mediaSource) {
+        this.videoQualities = null;
+        this.videoQualityToSelect = null;
+        this.loopingMediaSource = false;
+        this.autoIsOriginal = false;
+        this.currentStreamIsHls = false;
+        videoPlayerReady = false;
+        mixedAudio = false;
+        isStreaming = true;
+        ensurePlayerCreated();
+        player.setMediaSource(mediaSource, true);
+        player.prepare();
+    }
+
     public void preparePlayer(ArrayList<Quality> qualities, Quality select) {
         this.videoQualities = qualities;
         this.videoQualityToSelect = select;

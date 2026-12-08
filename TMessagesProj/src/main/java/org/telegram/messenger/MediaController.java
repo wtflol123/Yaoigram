@@ -1733,6 +1733,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return videoPlayer;
     }
 
+    public VideoPlayer getAudioPlayer() {
+        return audioPlayer;
+    }
+
     private void startProgressTimer(final MessageObject currentPlayingMessageObject) {
         synchronized (progressTimerSync) {
             if (progressTimer != null) {
@@ -3983,8 +3987,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             ArrayList<MessageObject> activeList = SharedConfig.shuffleMusic ? shuffledPlaylist : playlist;
             YtMusicHooks.onTrackPlaying(messageObject, activeList, currentPlaylistNum, isPlaylistOrderReversed());
             YtMusicHooks.onPlaybackTrackingStart(messageObject);
+            YtMusicHooks.onVideoTrackChanged(audioPlayer, messageObject);
         } else {
             YtMusicHooks.onPlaybackTrackingStop();
+            YtMusicHooks.onVideoTrackChanged(null, null);
         }
         File file = null;
         boolean exists = false;
@@ -4211,6 +4217,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                             if (ytRetryMessageId == messageObject.getId()) {
                                 ytRetryCount = 0;
                             }
+                            YtMusicHooks.onVideoPlayerReady(audioPlayer, messageObject);
                         }
                         if (playbackState == ExoPlayer.STATE_ENDED || (playbackState == ExoPlayer.STATE_IDLE || playbackState == ExoPlayer.STATE_BUFFERING) && playWhenReady && messageObject.audioProgress >= 0.999f) {
                             messageObject.audioProgress = 1f;
@@ -4241,13 +4248,18 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         if (tag != playerNum || !isYtMusic) {
                             return;
                         }
+                        if (YtMusicHooks.onVideoPlayerError(audioPlayer, messageObject)) {
+                            return;
+                        }
                         FileLog.e("YtMusic audioPlayer error", e);
                         handleYtMusicPlaybackError(messageObject, e);
                     }
 
                     @Override
                     public void onVideoSizeChanged(int width, int height, int unappliedRotationDegrees, float pixelWidthHeightRatio) {
-
+                        if (tag == playerNum && isYtMusic) {
+                            YtMusicHooks.onVideoSizeChanged(width, height, unappliedRotationDegrees, pixelWidthHeightRatio);
+                        }
                     }
 
                     @Override

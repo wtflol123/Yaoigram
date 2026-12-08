@@ -156,6 +156,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     private TextView emptyTitleTextView;
     private TextView emptySubtitleTextView;
     private AudioPlayerLyricsView lyricsView;
+    private FrameLayout ytVideoContainer;
+    private org.telegram.ui.AspectRatioFrameLayout ytVideoAspectLayout;
+    private android.view.TextureView ytVideoTextureView;
+    private ActionBarMenuItem ytVideoMenuItem;
+    private android.content.BroadcastReceiver ytScreenOffReceiver;
 
     private FrameLayout playerLayout;
     private ButtonWithCounterView saveToProfileButton;
@@ -353,6 +358,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 if (lyricsView != null) {
                     lyricsView.setTopMargin(ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight);
                 }
+                if (ytVideoContainer != null) {
+                    ((LayoutParams) ytVideoContainer.getLayoutParams()).topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
+                }
 
                 layoutParams = (LayoutParams) actionBarShadow.getLayoutParams();
                 layoutParams.topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
@@ -502,12 +510,50 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                         return playerLayout.getHeight();
                     }
                 });
+                YtMusicHooks.setVideoUiListener(AudioPlayerAlert.this::updateYtVideoUi);
+                if (ytScreenOffReceiver == null) {
+                    ytScreenOffReceiver = new android.content.BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context c, android.content.Intent intent) {
+                            if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                                YtMusicHooks.switchToAudio(MediaController.getInstance().getPlayingMessageObject());
+                            }
+                        }
+                    };
+                    try {
+                        androidx.core.content.ContextCompat.registerReceiver(
+                                getContext(),
+                                ytScreenOffReceiver,
+                                new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+                                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                        );
+                    } catch (Exception ignore) {
+                    }
+                }
+                updateYtVideoUi();
             }
 
             @Override
             protected void onDetachedFromWindow() {
                 super.onDetachedFromWindow();
                 Bulletin.removeDelegate(this);
+                YtMusicHooks.setVideoUiListener(null);
+                if (ytScreenOffReceiver != null) {
+                    try {
+                        getContext().unregisterReceiver(ytScreenOffReceiver);
+                    } catch (Exception ignore) {
+                    }
+                    ytScreenOffReceiver = null;
+                }
+                YtMusicHooks.switchToAudio(MediaController.getInstance().getPlayingMessageObject());
+            }
+
+            @Override
+            protected void onWindowVisibilityChanged(int visibility) {
+                super.onWindowVisibilityChanged(visibility);
+                if (visibility != View.VISIBLE) {
+                    YtMusicHooks.switchToAudio(MediaController.getInstance().getPlayingMessageObject());
+                }
             }
         };
         containerView.setWillNotDraw(false);
@@ -541,11 +587,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             public void onItemClick(int id) {
                 if (id == -1) {
                     dismiss();
+                } else if (id == 99) {
+                    toggleYtVideo();
                 } else {
                     onSubItemClick(id);
                 }
             }
         });
+        ytVideoMenuItem = menu.addItem(99, R.drawable.msg_video);
+        ytVideoMenuItem.setVisibility(View.GONE);
+        ytVideoMenuItem.setContentDescription(getString(R.string.YtMusicVideo));
 
         actionBarShadow = new View(context);
         actionBarShadow.setAlpha(0.0f);
@@ -1308,6 +1359,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         ThemeBind.listGlowColor(listView, Theme.key_dialogScrollGlow, resourcesProvider);
         lyricsView = new AudioPlayerLyricsView(context, currentAccount, resourcesProvider);
         containerView.addView(lyricsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 179 + (!isMyList() && !noforwards ? 52 : 0)));
+        ytVideoContainer = new FrameLayout(context);
+        ytVideoContainer.setBackgroundColor(Color.BLACK);
+        ytVideoContainer.setVisibility(View.GONE);
+        ytVideoAspectLayout = new org.telegram.ui.AspectRatioFrameLayout(context);
+        ytVideoAspectLayout.setAspectRatio(16f / 9f, 0);
+        ytVideoTextureView = new android.view.TextureView(context);
+        ytVideoAspectLayout.addView(ytVideoTextureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        ytVideoContainer.addView(ytVideoAspectLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        containerView.addView(ytVideoContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 179 + (!isMyList() && !noforwards ? 52 : 0)));
         listView.setOnItemClickListener((view, position) -> {
             if (view instanceof AudioPlayerCell) {
                 ((AudioPlayerCell) view).didPressedButton();
@@ -2491,6 +2551,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 lyricsView.onTrackChanged(messageObject, sameMessageObject);
             }
             updateLyricsVisibility(false);
+            updateYtVideoUi();
+            if (!sameMessageObject) {
+                YtMusicHooks.maybeAutoStartVideo((FrameLayout) containerView, ytVideoTextureView, messageObject);
+            }
         }
     }
 
@@ -3055,6 +3119,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
         if (lyricsView != null) {
             lyricsView.addMenuOption(o, () -> updateLyricsVisibility(true));
+        }
+        if (YtMusicHooks.canToggleVideo(messageObject)) {
+            boolean active = YtMusicHooks.isVideoModeActive();
+            o.add(R.drawable.msg_video, getString(active ? R.string.YtMusicAudio : R.string.YtMusicVideo), () -> {
+                o.dismiss();
+                toggleYtVideo();
+            });
         }
         o.addIf(isMyList(), R.drawable.msg_delete, getString(R.string.ProfilePlaylistRemoveFromProfile), true, () -> {
             o.dismiss();
@@ -3831,6 +3902,47 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
         if (lyricsView != null) {
             lyricsView.updateColors(sheetBackground);
+        }
+    }
+
+    private void toggleYtVideo() {
+        MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
+        YtMusicHooks.toggleVideo((FrameLayout) containerView, ytVideoTextureView, messageObject);
+    }
+
+    private void updateYtVideoUi() {
+        MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
+        boolean canVideo = YtMusicHooks.canToggleVideo(messageObject);
+        if (ytVideoMenuItem != null) {
+            ytVideoMenuItem.setVisibility(canVideo ? View.VISIBLE : View.GONE);
+        }
+        boolean show = canVideo && YtMusicHooks.isVideoModeActive();
+        if (ytVideoContainer != null) {
+            ytVideoContainer.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+        if (show) {
+            if (ytVideoAspectLayout != null) {
+                ytVideoAspectLayout.setAspectRatio(YtMusicHooks.getVideoAspectRatio(), YtMusicHooks.getVideoRotation());
+            }
+            YtMusicHooks.attachVideoTextureView(ytVideoTextureView);
+            listView.setVisibility(View.GONE);
+            if (actionBar != null) {
+                actionBar.setVisibility(View.VISIBLE);
+                actionBar.setAlpha(1.0f);
+                actionBar.setTranslationY(0);
+            }
+            if (actionBarBackground != null) {
+                actionBarBackground.setAlpha(1.0f);
+            }
+            if (actionBarShadow != null) {
+                actionBarShadow.setAlpha(1.0f);
+            }
+        } else {
+            YtMusicHooks.attachVideoTextureView(null);
+            boolean lyricsShowing = lyricsView != null && lyricsView.getVisibility() == View.VISIBLE;
+            if (!lyricsShowing) {
+                listView.setVisibility(View.VISIBLE);
+            }
         }
     }
 

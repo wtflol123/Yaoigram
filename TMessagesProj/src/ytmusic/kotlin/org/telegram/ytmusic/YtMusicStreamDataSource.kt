@@ -35,9 +35,19 @@ internal class YtMusicStreamDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         activeUri = dataSpec.uri
-        val videoId = dataSpec.uri.host?.takeIf { it.isNotBlank() }
-            ?: dataSpec.uri.lastPathSegment?.takeIf { it.isNotBlank() }
-            ?: throw IOException("Missing videoId in ytmusic URI: ${dataSpec.uri}")
+        val isVideoUri = dataSpec.uri.host == "video"
+        val videoId = if (isVideoUri) {
+            dataSpec.uri.lastPathSegment?.takeIf { it.isNotBlank() }
+        } else {
+            dataSpec.uri.host?.takeIf { it.isNotBlank() }
+                ?: dataSpec.uri.lastPathSegment?.takeIf { it.isNotBlank() }
+        } ?: throw IOException("Missing videoId in ytmusic URI: ${dataSpec.uri}")
+        val videoPart = if (isVideoUri) dataSpec.uri.getQueryParameter("part") else null
+        val maxHeight = if (isVideoUri) {
+            dataSpec.uri.getQueryParameter("maxHeight")?.toIntOrNull() ?: YtMusicSettings.getVideoQuality().maxHeight
+        } else {
+            0
+        }
 
         transferInitializing(dataSpec)
 
@@ -49,19 +59,41 @@ internal class YtMusicStreamDataSource(
         var lastException: IOException? = null
 
         for (attempt in 0 until maxAttempts) {
-            val stream = try {
-                InnerTubeClient.resolveStream(
-                    videoId = videoId,
-                    forceRefresh = forceRefresh,
-                    excludedClientIds = excludedClients,
-                )
+            val streamUrl: String
+            val streamUserAgent: String
+            val streamClientId: String
+            try {
+                if (isVideoUri) {
+                    val vs = InnerTubeClient.resolveVideoStream(
+                        videoId = videoId,
+                        maxHeight = maxHeight,
+                        forceRefresh = forceRefresh,
+                        excludedClientIds = excludedClients,
+                    )
+                    streamUrl = if (videoPart == "audio") {
+                        vs.audioUrl ?: InnerTubeClient.resolveStream(videoId, forceRefresh, excludedClients).url
+                    } else {
+                        vs.videoUrl
+                    }
+                    streamUserAgent = vs.userAgent
+                    streamClientId = vs.clientId
+                } else {
+                    val stream = InnerTubeClient.resolveStream(
+                        videoId = videoId,
+                        forceRefresh = forceRefresh,
+                        excludedClientIds = excludedClients,
+                    )
+                    streamUrl = stream.url
+                    streamUserAgent = stream.userAgent
+                    streamClientId = stream.clientId
+                }
             } catch (e: Exception) {
                 throw IOException("Failed to resolve YT Music stream for $videoId", e)
             }
 
             val reqBuilder = Request.Builder()
-                .url(stream.url)
-                .header("User-Agent", stream.userAgent)
+                .url(streamUrl)
+                .header("User-Agent", streamUserAgent)
                 .get()
 
             if (dataSpec.position > 0 || dataSpec.length != C.LENGTH_UNSET.toLong()) {
@@ -77,7 +109,7 @@ internal class YtMusicStreamDataSource(
                 YtHttpClient.getClient().newCall(reqBuilder.build()).execute()
             } catch (e: IOException) {
                 lastException = e
-                excludedClients.add(stream.clientId)
+                excludedClients.add(streamClientId)
                 InnerTubeClient.invalidateStream(videoId)
                 forceRefresh = true
                 continue
@@ -86,15 +118,15 @@ internal class YtMusicStreamDataSource(
             if (resp.code == 403 || resp.code == 410) {
                 val code = resp.code
                 resp.close()
-                lastException = IOException("HTTP $code from ${stream.clientId}")
+                lastException = IOException("HTTP $code from $streamClientId")
                 InnerTubeClient.invalidateStream(videoId)
-                if (!forceRefresh && refreshedClients.add(stream.clientId)) {
+                if (!forceRefresh && refreshedClients.add(streamClientId)) {
                     // Cached URL may have expired; retry the same client once with a fresh resolve.
-                    FileLog.d("YtMusicStreamDataSource HTTP $code on cached ${stream.clientId}, refreshing")
+                    FileLog.d("YtMusicStreamDataSource HTTP $code on cached $streamClientId, refreshing")
                     forceRefresh = true
                 } else {
-                    FileLog.d("YtMusicStreamDataSource HTTP $code on ${stream.clientId}, trying fallback client")
-                    excludedClients.add(stream.clientId)
+                    FileLog.d("YtMusicStreamDataSource HTTP $code on $streamClientId, trying fallback client")
+                    excludedClients.add(streamClientId)
                     forceRefresh = true
                 }
                 continue

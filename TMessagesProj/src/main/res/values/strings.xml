@@ -11718,4 +11718,11 @@
     <string name="YtMusicPlaylistCreated">Playlist created</string>
     <string name="YtMusicHistoryReporting">History reporting</string>
     <string name="YtMusicHistoryReportingDesc">Report playback to YouTube Music history and recommendations</string>
+    <string name="YtMusicVideo">Video</string>
+    <string name="YtMusicAudio">Audio</string>
+    <string name="YtMusicVideoQuality">Video quality</string>
+    <string name="YtMusicPreferVideo">Prefer video when available</string>
+    <string name="YtMusicVideoWifiOnly">Video on Wi-Fi only</string>
+    <string name="YtMusicVideoWifiRequired">Video playback requires Wi-Fi</string>
+    <string name="YtMusicVideoError">Failed to load video, playing audio</string>
 </resources>
