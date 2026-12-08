@@ -292,10 +292,10 @@ internal object InnerTubeClient {
                 continuation = continuation,
             )
         } catch (e: HttpStatusException) {
-            FileLog.e("YtMusic library [$browseId]: http=${e.statusCode} failed", e)
+            android.util.Log.e("YtMusic", "library [$browseId]: http=${e.statusCode} failed")
             throw e
         } catch (e: Exception) {
-            FileLog.e("YtMusic library [$browseId]: request failed (${e.javaClass.simpleName})", e)
+            android.util.Log.e("YtMusic", "library [$browseId]: request failed (${e.javaClass.simpleName})")
             throw e
         }
         val feed = parseHomeFeed(root)
@@ -309,8 +309,9 @@ internal object InnerTubeClient {
         } else {
             ""
         }
-        FileLog.d(
-            "YtMusic library [$browseId]: http=200 rootKeys=${root.keys.joinToString(",")} " +
+        android.util.Log.d(
+            "YtMusic",
+            "library [$browseId]: http=200 rootKeys=${root.keys.joinToString(",")} " +
                 "parsedShelves=${feed.shelves.size} totalItems=$totalItems hasCont=${feed.continuation != null}$extraKeys",
         )
         return feed
