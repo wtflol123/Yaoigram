@@ -65,6 +65,9 @@ public final class YtMusicHooks {
         return false;
     }
 
+    public static void onAccountLogout(int account) {
+    }
+
     @Nullable
     public static BaseFragment createFragment() {
         return null;

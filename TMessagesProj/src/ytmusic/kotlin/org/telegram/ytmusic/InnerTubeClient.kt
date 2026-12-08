@@ -15,8 +15,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.UserConfig
+import org.telegram.ui.Components.BulletinFactory
 import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -128,13 +133,19 @@ internal object InnerTubeClient {
     private const val HOME_BROWSE_ID = "FEmusic_home"
     private const val HOME_CACHE_TTL_MS = 5 * 60_000L
 
+    private class HttpStatusException(val statusCode: Int, message: String) : IOException(message)
+
+    private data class HomeCacheKey(
+        val accountSlot: Int,
+        val loggedIn: Boolean,
+    )
+
     private val visitorLock = Any()
     @Volatile
     private var cachedVisitorData: String? = null
 
     private val homeCacheLock = Any()
-    @Volatile
-    private var cachedHomeFeed: YtHomeFeed? = null
+    private val homeFeedCache = HashMap<HomeCacheKey, YtHomeFeed>()
 
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
@@ -154,6 +165,10 @@ internal object InnerTubeClient {
         YtHttpClient.addProxyChangedListener {
             clearCaches()
         }
+        YtMusicCredentialStore.addChangeListener {
+            invalidateHomeFeedCache(UserConfig.selectedAccount)
+            clearStreamCache()
+        }
     }
 
     fun clearCaches() {
@@ -162,8 +177,21 @@ internal object InnerTubeClient {
         searchSuggestionsCache.evictAll()
         cachedVisitorData = null
         synchronized(homeCacheLock) {
-            cachedHomeFeed = null
+            homeFeedCache.clear()
         }
+    }
+
+    fun invalidateHomeFeedCache(account: Int) {
+        synchronized(homeCacheLock) {
+            homeFeedCache.remove(HomeCacheKey(account, false))
+            homeFeedCache.remove(HomeCacheKey(account, true))
+        }
+    }
+
+    @JvmStatic
+    fun onAccountLogout(account: Int) {
+        invalidateHomeFeedCache(account)
+        clearCaches()
     }
 
     fun invalidateStream(videoId: String) {
@@ -176,14 +204,19 @@ internal object InnerTubeClient {
 
     fun directClientCount(): Int = DIRECT_STREAM_CLIENTS.size
 
-    fun getCachedHomeFeed(): YtHomeFeed? {
-        val cached = cachedHomeFeed ?: return null
+    private fun activeHomeCacheKey(account: Int = UserConfig.selectedAccount): HomeCacheKey =
+        HomeCacheKey(accountSlot = account, loggedIn = YtMusicCredentialStore.hasCredentials(account))
+
+    fun getCachedHomeFeed(account: Int = UserConfig.selectedAccount): YtHomeFeed? {
+        val key = activeHomeCacheKey(account)
+        val cached = synchronized(homeCacheLock) { homeFeedCache[key] } ?: return null
         return if (System.currentTimeMillis() - cached.fetchedAtMs < HOME_CACHE_TTL_MS) cached else null
     }
 
-    fun updateHomeFeedCache(shelves: List<YtShelf>, continuation: String?) {
+    fun updateHomeFeedCache(shelves: List<YtShelf>, continuation: String?, account: Int = UserConfig.selectedAccount) {
+        val key = activeHomeCacheKey(account)
         synchronized(homeCacheLock) {
-            cachedHomeFeed = YtHomeFeed(
+            homeFeedCache[key] = YtHomeFeed(
                 shelves = shelves,
                 continuation = continuation,
                 fetchedAtMs = System.currentTimeMillis(),
@@ -195,17 +228,46 @@ internal object InnerTubeClient {
         continuation: String? = null,
         forceRefresh: Boolean = false,
     ): YtHomeFeed {
+        val account = UserConfig.selectedAccount
         if (continuation == null && !forceRefresh) {
-            getCachedHomeFeed()?.let { return it }
+            getCachedHomeFeed(account)?.let { return it }
         }
-        val root = executeBrowse(
-            browseId = if (continuation == null) HOME_BROWSE_ID else null,
-            continuation = continuation,
-        )
+        val creds = YtMusicCredentialStore.load(account)
+        var root = try {
+            executeBrowse(
+                browseId = if (continuation == null) HOME_BROWSE_ID else null,
+                continuation = continuation,
+                credsOverride = creds,
+            )
+        } catch (e: HttpStatusException) {
+            if (creds != null && (e.statusCode == 401 || e.statusCode == 403) &&
+                confirmSessionExpiredAndReset(account, creds)
+            ) {
+                executeBrowse(
+                    browseId = if (continuation == null) HOME_BROWSE_ID else null,
+                    continuation = continuation,
+                    credsOverride = null,
+                    forceAnonymous = true,
+                )
+            } else {
+                throw e
+            }
+        }
+
+        if (creds != null && hasLoggedOutMarkers(root) && confirmSessionExpiredAndReset(account, creds)) {
+            root = executeBrowse(
+                browseId = if (continuation == null) HOME_BROWSE_ID else null,
+                continuation = continuation,
+                credsOverride = null,
+                forceAnonymous = true,
+            )
+        }
+
         val result = parseHomeFeed(root)
         if (continuation == null) {
+            val key = activeHomeCacheKey(account)
             synchronized(homeCacheLock) {
-                cachedHomeFeed = result
+                homeFeedCache[key] = result
             }
         }
         return result
@@ -324,10 +386,13 @@ internal object InnerTubeClient {
         browseId: String?,
         continuation: String?,
         params: String? = null,
+        credsOverride: YtMusicCredentials? = null,
+        forceAnonymous: Boolean = false,
     ): JsonObject {
-        val visitorData = ensureVisitorData()
+        val creds = if (forceAnonymous) null else (credsOverride ?: YtMusicCredentialStore.load(UserConfig.selectedAccount))
+        val visitorData = creds?.visitorData?.takeIf { it.isNotBlank() } ?: ensureVisitorData()
         val body = BrowseRequestBody(
-            context = buildContext(WEB_REMIX, visitorData),
+            context = buildContext(WEB_REMIX, visitorData, creds, forceAnonymous),
             browseId = if (continuation == null) browseId else null,
             params = if (continuation == null) params else null,
             continuation = continuation,
@@ -343,8 +408,60 @@ internal object InnerTubeClient {
             client = WEB_REMIX,
             visitorData = visitorData,
             jsonBody = json.encodeToString(body),
+            credsOverride = creds,
+            forceAnonymous = forceAnonymous,
         )
         return json.parseToJsonElement(responseText).jsonObject
+    }
+
+    fun fetchAccountMenu(cookieOverride: String? = null, authUser: String = "0"): YtAccountInfo? {
+        val creds = if (!cookieOverride.isNullOrBlank()) {
+            YtMusicCredentials(cookie = cookieOverride, authUser = authUser)
+        } else {
+            YtMusicCredentialStore.load(UserConfig.selectedAccount)
+        } ?: return null
+        if (!creds.isValid) return null
+
+        val visitorData = creds.visitorData?.takeIf { it.isNotBlank() } ?: ensureVisitorData()
+        val contextObj = buildContext(WEB_REMIX, visitorData, creds)
+        val payload = "{\"context\":${json.encodeToString(contextObj)}}"
+        val url = "$API_BASE_MUSIC/account/account_menu".toHttpUrl().newBuilder()
+            .addQueryParameter("prettyPrint", "false")
+            .build()
+            .toString()
+        val responseText = executePost(
+            url = url,
+            client = WEB_REMIX,
+            visitorData = visitorData,
+            jsonBody = payload,
+            credsOverride = creds,
+        )
+        val root = json.parseToJsonElement(responseText).jsonObject
+        return parseAccountMenu(root)
+    }
+
+    fun fetchBrandAccounts(account: Int = UserConfig.selectedAccount): List<YtBrandAccount> {
+        val creds = YtMusicCredentialStore.load(account) ?: return emptyList()
+        val visitorData = creds.visitorData?.takeIf { it.isNotBlank() } ?: ensureVisitorData()
+        val contextObj = buildContext(WEB_REMIX, visitorData, creds)
+        val payload = "{\"context\":${json.encodeToString(contextObj)}}"
+        val url = "$API_BASE_MUSIC/account/accounts_list".toHttpUrl().newBuilder()
+            .addQueryParameter("prettyPrint", "false")
+            .build()
+            .toString()
+        val responseText = executePost(
+            url = url,
+            client = WEB_REMIX,
+            visitorData = visitorData,
+            jsonBody = payload,
+            credsOverride = creds,
+        )
+        val root = json.parseToJsonElement(responseText).jsonObject
+        return parseBrandAccounts(root)
+    }
+
+    fun fetchVisitorDataFresh(): String? {
+        return fetchServiceWorkerVisitorData() ?: fetchHomepageVisitorData()
     }
 
     fun search(
@@ -652,9 +769,14 @@ internal object InnerTubeClient {
         client: YtClientProfile,
         visitorData: String?,
         jsonBody: String,
+        credsOverride: YtMusicCredentials? = null,
+        forceAnonymous: Boolean = false,
     ): String {
         val origin = if (client.useMusicPlayerEndpoint || client.clientName == "WEB_REMIX") ORIGIN_MUSIC else ORIGIN_WWW
         val referer = if (origin == ORIGIN_MUSIC) REFERER_MUSIC else REFERER_WWW
+        val creds = if (forceAnonymous) null else (credsOverride ?: YtMusicCredentialStore.load(UserConfig.selectedAccount))
+        val effectiveVisitor = creds?.visitorData?.takeIf { it.isNotBlank() } ?: visitorData
+
         val reqBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", client.userAgent)
@@ -666,21 +788,44 @@ internal object InnerTubeClient {
             .header("X-Origin", origin)
             .header("Referer", referer)
             .header("Accept-Language", acceptLanguageHeader())
-            .header("Cookie", "PREF=hl=${currentHl()}&gl=${currentGl()}")
             .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
-        if (!visitorData.isNullOrBlank()) {
-            reqBuilder.header("X-Goog-Visitor-Id", visitorData)
+
+        if (creds != null && creds.isValid && (origin == ORIGIN_MUSIC || client.clientName == "WEB_REMIX")) {
+            reqBuilder.header("Cookie", creds.cookie)
+            reqBuilder.header("X-Goog-AuthUser", creds.authUser.ifBlank { "0" })
+            buildSapisidAuthHeader(creds.cookie, ORIGIN_MUSIC)?.let { authHeader ->
+                reqBuilder.header("Authorization", authHeader)
+            }
+        } else {
+            reqBuilder.header("Cookie", "PREF=hl=${currentHl()}&gl=${currentGl()}")
         }
+
+        if (!effectiveVisitor.isNullOrBlank()) {
+            reqBuilder.header("X-Goog-Visitor-Id", effectiveVisitor)
+        }
+
         YtHttpClient.getClient().newCall(reqBuilder.build()).execute().use { resp ->
             val text = resp.body.string()
             if (!resp.isSuccessful) {
-                throw IOException("InnerTube ${client.clientName} HTTP ${resp.code}")
+                throw HttpStatusException(resp.code, "InnerTube ${client.clientName} HTTP ${resp.code}")
             }
             return text
         }
     }
 
-    private fun buildContext(client: YtClientProfile, visitorData: String?): InnerTubeContext {
+    private fun buildContext(
+        client: YtClientProfile,
+        visitorData: String?,
+        credsOverride: YtMusicCredentials? = null,
+        forceAnonymous: Boolean = false,
+    ): InnerTubeContext {
+        val creds = if (forceAnonymous) null else (credsOverride ?: YtMusicCredentialStore.load(UserConfig.selectedAccount))
+        val effectiveVisitor = creds?.visitorData?.takeIf { it.isNotBlank() } ?: visitorData
+        val onBehalfOfUser = if (client.clientName == "WEB_REMIX") {
+            creds?.delegatedSessionId?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         return InnerTubeContext(
             client = InnerTubeContext.Client(
                 clientName = client.clientName,
@@ -694,9 +839,170 @@ internal object InnerTubeClient {
                 platform = client.platform,
                 gl = currentGl(),
                 hl = currentHl(),
-                visitorData = visitorData,
+                visitorData = effectiveVisitor,
+            ),
+            user = InnerTubeContext.User(
+                lockedSafetyMode = false,
+                onBehalfOfUser = onBehalfOfUser,
             ),
         )
+    }
+
+    fun buildSapisidAuthHeader(
+        cookie: String,
+        origin: String = ORIGIN_MUSIC,
+        timestampSec: Long = System.currentTimeMillis() / 1000L,
+    ): String? {
+        val sapisid = YtMusicCredentialStore.extractCookieValue(cookie, "SAPISID")
+        val sapisid1p = YtMusicCredentialStore.extractCookieValue(cookie, "__Secure-1PAPISID")
+        val sapisid3p = YtMusicCredentialStore.extractCookieValue(cookie, "__Secure-3PAPISID")
+        val primary = sapisid ?: sapisid3p ?: return null
+        val parts = ArrayList<String>(3)
+        parts.add("SAPISIDHASH ${timestampSec}_${sha1Hex("$timestampSec $primary $origin")}")
+        if (!sapisid1p.isNullOrBlank()) {
+            parts.add("SAPISID1PHASH ${timestampSec}_${sha1Hex("$timestampSec $sapisid1p $origin")}")
+        }
+        if (!sapisid3p.isNullOrBlank()) {
+            parts.add("SAPISID3PHASH ${timestampSec}_${sha1Hex("$timestampSec $sapisid3p $origin")}")
+        }
+        return parts.joinToString(" ")
+    }
+
+    private fun sha1Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(StandardCharsets.UTF_8))
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            val v = b.toInt() and 0xFF
+            if (v < 16) sb.append('0')
+            sb.append(Integer.toHexString(v))
+        }
+        return sb.toString()
+    }
+
+    private fun hasLoggedOutMarkers(root: JsonObject): Boolean {
+        val responseContext = root["responseContext"]?.asObj()
+        val mainAppTracking = responseContext?.get("mainAppWebResponseContext")?.asObj()
+        if (mainAppTracking != null && mainAppTracking.str("loggedOut") == "true") {
+            return true
+        }
+        val topbarButtons = root["topbar"]?.asObj()
+            ?.get("desktopTopbarRenderer")?.asObj()
+            ?.get("topbarButtons")?.asArr()
+            ?: return false
+        var hasSignInButton = false
+        var hasAvatarMenu = false
+        for (el in topbarButtons) {
+            val obj = el.asObj() ?: continue
+            if (obj.containsKey("topbarMenuButtonRenderer")) {
+                hasAvatarMenu = true
+            }
+            val btn = obj["buttonRenderer"]?.asObj()
+            if (btn?.get("navigationEndpoint")?.asObj()?.containsKey("signInEndpoint") == true) {
+                hasSignInButton = true
+            }
+        }
+        return hasSignInButton && !hasAvatarMenu
+    }
+
+    private fun confirmSessionExpiredAndReset(account: Int, creds: YtMusicCredentials): Boolean {
+        val stillValid = try {
+            fetchAccountMenu(creds.cookie, creds.authUser) != null
+        } catch (e: HttpStatusException) {
+            e.statusCode != 401 && e.statusCode != 403
+        } catch (_: Exception) {
+            // Network/proxy issue: do not log user out on transient failures.
+            true
+        }
+        if (stillValid) {
+            return false
+        }
+        YtMusicCredentialStore.wipe(account)
+        invalidateHomeFeedCache(account)
+        clearStreamCache()
+        AndroidUtilities.runOnUIThread {
+            try {
+                BulletinFactory.global().createErrorBulletin("Session expired, sign in again").show()
+            } catch (_: Throwable) {
+            }
+        }
+        return true
+    }
+
+    private fun parseAccountMenu(root: JsonObject): YtAccountInfo? {
+        val actions = root["actions"]?.asArr() ?: return null
+        for (actionEl in actions) {
+            val header = actionEl.asObj()
+                ?.get("openPopupAction")?.asObj()
+                ?.get("popup")?.asObj()
+                ?.get("multiPageMenuRenderer")?.asObj()
+                ?.get("header")?.asObj()
+                ?.get("activeAccountHeaderRenderer")?.asObj()
+                ?: continue
+            val name = header["accountName"]?.asObj()?.runsText() ?: continue
+            val handle = header["channelHandle"]?.asObj()?.runsText()
+            val avatar = extractThumb(header["accountPhoto"]?.asObj())
+            return YtAccountInfo(
+                displayName = name,
+                channelHandle = handle,
+                avatarUrl = scaleThumb(avatar, 180),
+            )
+        }
+        return null
+    }
+
+    private fun parseBrandAccounts(root: JsonObject): List<YtBrandAccount> {
+        val result = ArrayList<YtBrandAccount>()
+        fun walkSections(sections: JsonArray?) {
+            sections ?: return
+            for (secEl in sections) {
+                val sec = secEl.asObj()?.get("accountItemSectionRenderer")?.asObj() ?: continue
+                val items = sec["contents"]?.asArr() ?: continue
+                for (itemEl in items) {
+                    val item = itemEl.asObj()?.get("accountItemRenderer")?.asObj() ?: continue
+                    val name = item["accountName"]?.asObj()?.runsText() ?: continue
+                    val subtitle = item["accountByline"]?.asObj()?.runsText()
+                    val avatar = scaleThumb(extractThumb(item["accountPhoto"]?.asObj()), 180)
+                    val selected = item["isSelected"]?.let { (it as? JsonPrimitive)?.contentOrNull == "true" } ?: false
+                    val tokens = item["serviceEndpoint"]?.asObj()
+                        ?.get("selectActiveIdentityEndpoint")?.asObj()
+                        ?.get("supportedTokens")?.asArr()
+                    val pageId = tokens?.firstNotNullOfOrNull { tokEl ->
+                        val pageTok = tokEl.asObj()?.get("pageIdToken")?.asObj()
+                        pageTok?.str("pageId")
+                            ?: pageTok?.get("datasyncIdToken")?.asObj()?.str("datasyncIdToken")
+                    }
+                    result.add(
+                        YtBrandAccount(
+                            name = name,
+                            subtitle = subtitle,
+                            avatarUrl = avatar,
+                            pageId = pageId,
+                            isSelected = selected,
+                        ),
+                    )
+                }
+            }
+        }
+
+        root["actions"]?.asArr()?.forEach { actionEl ->
+            val sections = actionEl.asObj()
+                ?.get("openPopupAction")?.asObj()
+                ?.get("popup")?.asObj()
+                ?.get("multiPageMenuRenderer")?.asObj()
+                ?.get("sections")?.asArr()
+            walkSections(sections)
+            val altSections = actionEl.asObj()
+                ?.get("getMultiPageMenuAction")?.asObj()
+                ?.get("menu")?.asObj()
+                ?.get("multiPageMenuRenderer")?.asObj()
+                ?.get("sections")?.asArr()
+            walkSections(altSections)
+        }
+        root["contents"]?.asObj()
+            ?.get("accountSectionListRenderer")?.asObj()
+            ?.get("contents")?.asArr()
+            ?.let(::walkSections)
+        return result
     }
 
     private fun currentGl(): String {

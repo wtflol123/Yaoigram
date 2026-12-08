@@ -14,6 +14,7 @@ import androidx.media3.datasource.TransferListener;
 import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
 
 import java.io.IOException;
@@ -107,6 +108,15 @@ public final class YtMusicHooks {
             depth++;
         }
         return false;
+    }
+
+    public static void onAccountLogout(int account) {
+        YtMusicCredentialStore.INSTANCE.wipe(account);
+        InnerTubeClient.onAccountLogout(account);
+        YtMusicSearchHistory.INSTANCE.clearHistory(account);
+        if (account == UserConfig.selectedAccount) {
+            YtMusicLoginActivity.clearWebViewSession();
+        }
     }
 
     @Nullable
