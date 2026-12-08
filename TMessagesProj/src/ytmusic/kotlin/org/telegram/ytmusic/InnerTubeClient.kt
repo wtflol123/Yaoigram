@@ -302,10 +302,25 @@ internal object InnerTubeClient {
         val totalItems = feed.shelves.sumOf { it.items.size }
         val extraKeys = if (feed.shelves.isEmpty()) {
             val tabKeys = findPrimaryTabContent(root)?.keys?.joinToString(",") ?: "none"
-            val secKeys = findPrimarySectionList(root)?.get("contents")?.asArr()
-                ?.mapNotNull { it.asObj()?.keys?.joinToString(",") }
-                ?.joinToString(";") ?: "none"
-            " tabKeys=$tabKeys secKeys=$secKeys"
+            val secArr = findPrimarySectionList(root)?.get("contents")?.asArr()
+            val secKeys = secArr?.mapNotNull { it.asObj()?.keys?.joinToString(",") }?.joinToString(";") ?: "none"
+            val innerObjs = secArr?.flatMap { secEl ->
+                val obj = secEl.asObj() ?: return@flatMap emptyList()
+                val itemSec = obj["itemSectionRenderer"]?.asObj()
+                if (itemSec != null) {
+                    itemSec["contents"]?.asArr()?.mapNotNull { it.asObj() } ?: emptyList()
+                } else {
+                    listOf(obj)
+                }
+            } ?: emptyList()
+            val innerKeys = innerObjs.joinToString(";") { it.keys.joinToString(",") }.ifBlank { "none" }
+            val sampleItemKeys = innerObjs.firstNotNullOfOrNull { inner ->
+                val list = inner["musicShelfRenderer"]?.asObj()?.get("contents")?.asArr()
+                    ?: inner["gridRenderer"]?.asObj()?.get("items")?.asArr()
+                    ?: inner["musicCarouselShelfRenderer"]?.asObj()?.get("contents")?.asArr()
+                list?.firstOrNull()?.asObj()?.keys?.joinToString(",")
+            } ?: "none"
+            " tabKeys=$tabKeys secKeys=$secKeys innerKeys=$innerKeys sampleItemKeys=$sampleItemKeys"
         } else {
             ""
         }
