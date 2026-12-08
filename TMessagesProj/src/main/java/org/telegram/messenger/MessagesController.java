@@ -20,6 +20,8 @@ import static org.telegram.ui.Stories.HighlightMessageSheet.parseTiersString;
 import static org.telegram.ui.Stories.HighlightMessageSheet.tiersEqual;
 import static org.telegram.ui.Stories.HighlightMessageSheet.tiersToString;
 
+import org.telegram.ytmusic.YtMusicHooks;
+
 import android.Manifest;
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
