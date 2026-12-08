@@ -78,7 +78,7 @@ internal object YtMusicPlayback {
         val mc = MediaController.getInstance()
         val playing = mc.playingMessageObject
         if (playing == null || !playing.isMusic || mc.playlist.isEmpty() || !YtMusicMessageFactory.isYtMusicMessage(playing)) {
-            playQueue(tracks, 0, currentAccount, onStarted)
+            playQueue(tracks, 0, currentAccount, onStarted = onStarted)
             return
         }
         val msgs = YtMusicMessageFactory.buildPlaylistMessages(tracks, currentAccount)
@@ -127,7 +127,7 @@ internal object YtMusicPlayback {
                     listOf(track)
                 }
                 YtMusicAutoplayManager.runWithRadioSeed(track.videoId, page.continuation) {
-                    playQueue(queue, 0, currentAccount, onStarted)
+                    playQueue(queue, 0, currentAccount, onStarted = onStarted)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -154,7 +154,7 @@ internal object YtMusicPlayback {
         val options = ItemOptions.makeOptions(fragment, anchor)
         options.add(R.drawable.msg_round_play_m, LocaleController.getString(R.string.AccActionPlay)) {
             options.dismiss()
-            playQueue(queue, position, currentAccount, onPlaybackChanged)
+            playQueue(queue, position, currentAccount, onStarted = onPlaybackChanged)
         }
         options.add(R.drawable.msg_forward, LocaleController.getString(R.string.YtMusicPlayNext)) {
             options.dismiss()
@@ -184,7 +184,7 @@ internal object YtMusicPlayback {
                 val shelfSongs = shelf.items.filterIsInstance<YtItem.Song>()
                 val songIndex = shelfSongs.indexOfFirst { it.videoId == item.videoId }.coerceAtLeast(0)
                 val queue = shelfSongs.map { it.toYtTrack() }
-                playQueue(queue, songIndex, currentAccount, onPlaybackChanged)
+                playQueue(queue, songIndex, currentAccount, onStarted = onPlaybackChanged)
             }
             is YtItem.Album -> {
                 fragment.presentFragment(
