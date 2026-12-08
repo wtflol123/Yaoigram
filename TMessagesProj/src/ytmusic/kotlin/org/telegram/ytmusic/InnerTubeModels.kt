@@ -125,6 +125,18 @@ internal data class YtRadioPage(
     val continuation: String? = null,
 )
 
+internal sealed interface YtSearchSuggestion {
+    data class Query(
+        val text: String,
+        val query: String,
+        val isHistory: Boolean = false,
+    ) : YtSearchSuggestion
+
+    data class DirectItem(
+        val item: YtItem,
+    ) : YtSearchSuggestion
+}
+
 internal data class ResolvedStream(
     val url: String,
     val mimeType: String,
@@ -191,6 +203,12 @@ internal data class SearchRequestBody(
     val query: String? = null,
     val params: String? = null,
     val continuation: String? = null,
+)
+
+@Serializable
+internal data class SearchSuggestionsRequestBody(
+    val context: InnerTubeContext,
+    val input: String,
 )
 
 @Serializable

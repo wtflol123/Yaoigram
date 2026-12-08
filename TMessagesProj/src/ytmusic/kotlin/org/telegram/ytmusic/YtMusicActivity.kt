@@ -3,6 +3,7 @@ package org.telegram.ytmusic
 import android.content.Context
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -14,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CancellationException
@@ -23,11 +25,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.ImageLocation
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MediaController
 import org.telegram.messenger.NotificationCenter
@@ -37,6 +42,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.ActionBar.ThemeDescription
+import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.FragmentContextView
 import org.telegram.ui.Components.ItemOptions
@@ -50,6 +56,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private var homeJob: Job? = null
     private var homeMoreJob: Job? = null
     private var searchJob: Job? = null
+    private var suggestionsJob: Job? = null
     private var radioJob: Job? = null
 
     private lateinit var rootLayout: FrameLayout
@@ -70,6 +77,9 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private lateinit var searchListView: RecyclerListView
     private lateinit var searchLayoutManager: LinearLayoutManager
     private lateinit var searchAdapter: TracksAdapter
+
+    private lateinit var suggestionsListView: RecyclerListView
+    private lateinit var suggestionsAdapter: SuggestionsAdapter
 
     private lateinit var stateLayout: LinearLayout
     private lateinit var stateTextView: TextView
@@ -95,6 +105,12 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     private var isLoadingMoreSearch = false
     private var searchStatusMessage: String? = null
     private val tracks = ArrayList<YtTrack>()
+
+    private val suggestions = ArrayList<YtSearchSuggestion>()
+    private var showingHistory = false
+    private var pendingSuggestionsQuery = ""
+    private var suppressSuggestionsOnTextChange = false
+    private var searchFieldFocusWired = false
 
     override fun onFragmentCreate(): Boolean {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -136,34 +152,59 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 override fun onSearchExpand() {
                     searchItem?.searchField?.hint = LocaleController.getString(R.string.YtMusicSearchHint)
                     settingsItem?.visibility = View.GONE
+                    wireSearchFieldFocus()
                     enterSearchMode()
+                    val q = searchItem?.searchField?.text?.toString()?.trim().orEmpty()
+                    if (q.isEmpty()) {
+                        showSearchHistory()
+                    } else {
+                        requestSuggestions(q)
+                    }
                 }
 
                 override fun onSearchCollapse() {
                     settingsItem?.visibility = View.VISIBLE
+                    hideSuggestions()
                     exitSearchMode()
                 }
 
                 override fun onTextChanged(editText: EditText?) {
+                    if (suppressSuggestionsOnTextChange) return
                     val q = editText?.text?.toString()?.trim().orEmpty()
-                    if (q.isEmpty() && isSearchMode) {
-                        searchJob?.cancel()
-                        searchJob = null
-                        isLoadingSearch = false
-                        isLoadingMoreSearch = false
-                        currentQuery = ""
-                        searchContinuationToken = null
-                        tracks.clear()
-                        searchAdapter.notifyDataSetChanged()
-                        searchStatusMessage = LocaleController.getString(R.string.YtMusicEmptyHint)
-                        renderActiveMode()
+                    suggestionsJob?.cancel()
+                    suggestionsJob = null
+                    pendingSuggestionsQuery = q
+                    if (q.isEmpty()) {
+                        if (isSearchMode) {
+                            searchJob?.cancel()
+                            searchJob = null
+                            isLoadingSearch = false
+                            isLoadingMoreSearch = false
+                            currentQuery = ""
+                            searchContinuationToken = null
+                            tracks.clear()
+                            searchAdapter.notifyDataSetChanged()
+                            searchStatusMessage = LocaleController.getString(R.string.YtMusicEmptyHint)
+                            renderActiveMode()
+                            if (editText?.hasFocus() == true) {
+                                showSearchHistory()
+                            } else {
+                                hideSuggestions()
+                            }
+                        }
+                    } else if (isSearchMode && editText?.hasFocus() == true) {
+                        requestSuggestions(q)
                     }
                 }
 
                 override fun onSearchPressed(editText: EditText?) {
                     val q = editText?.text?.toString()?.trim().orEmpty()
                     if (q.isNotEmpty()) {
+                        suggestionsJob?.cancel()
+                        suggestionsJob = null
+                        hideSuggestions()
                         AndroidUtilities.hideKeyboard(editText)
+                        YtMusicSearchHistory.addQuery(currentAccount, q)
                         performSearch(q, reset = true)
                     }
                 }
@@ -311,6 +352,44 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER),
         )
 
+        suggestionsListView = RecyclerListView(context).apply {
+            layoutManager = LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false)
+            adapter = SuggestionsAdapter(context).also {
+                this@YtMusicActivity.suggestionsAdapter = it
+            }
+            visibility = View.GONE
+            setOnItemClickListener { _, position ->
+                handleSuggestionClick(position)
+            }
+            setOnItemLongClickListener { _, position ->
+                handleSuggestionLongClick(position)
+            }
+        }
+        ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
+            override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
+                val swipeFlags = if (showingHistory && viewHolder.itemViewType == suggestionsAdapter.TYPE_QUERY) {
+                    ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+                } else {
+                    0
+                }
+                return makeMovementFlags(0, swipeFlags)
+            }
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder,
+            ): Boolean = false
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                deleteHistoryAtAdapterPos(viewHolder.adapterPosition)
+            }
+        }).attachToRecyclerView(suggestionsListView)
+        contentContainer.addView(
+            suggestionsListView,
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()),
+        )
+
         fragmentContextView = object : FragmentContextView(context, this, false, resourceProvider) {
             override fun setVisibility(visibility: Int) {
                 super.setVisibility(visibility)
@@ -441,6 +520,142 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         if (::searchAdapter.isInitialized) {
             searchAdapter.notifyDataSetChanged()
         }
+    }
+
+    private fun wireSearchFieldFocus() {
+        val field = searchItem?.searchField ?: return
+        if (searchFieldFocusWired) return
+        searchFieldFocusWired = true
+        field.setOnFocusChangeListener { _, hasFocus ->
+            if (!isSearchMode) {
+                hideSuggestions()
+                return@setOnFocusChangeListener
+            }
+            if (hasFocus) {
+                val q = field.text?.toString()?.trim().orEmpty()
+                if (q.isEmpty()) {
+                    showSearchHistory()
+                } else {
+                    requestSuggestions(q)
+                }
+            } else {
+                hideSuggestions()
+            }
+        }
+    }
+
+    private fun showSearchHistory() {
+        if (!isSearchMode || !::suggestionsListView.isInitialized) return
+        val history = YtMusicSearchHistory.getHistory(currentAccount)
+        suggestions.clear()
+        for (q in history) {
+            suggestions.add(YtSearchSuggestion.Query(text = q, query = q, isHistory = true))
+        }
+        showingHistory = true
+        suggestionsAdapter.notifyDataSetChanged()
+        suggestionsListView.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun requestSuggestions(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || !isSearchMode) {
+            hideSuggestions()
+            return
+        }
+        pendingSuggestionsQuery = trimmed
+        val cached = InnerTubeClient.getCachedSearchSuggestions(trimmed)
+        if (cached != null) {
+            suggestions.clear()
+            suggestions.addAll(cached)
+            showingHistory = false
+            suggestionsAdapter.notifyDataSetChanged()
+            suggestionsListView.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+            return
+        }
+        suggestionsJob?.cancel()
+        var jobRef: Job? = null
+        jobRef = scope?.launch(start = CoroutineStart.LAZY) {
+            try {
+                delay(250L)
+                if (!isActive || suggestionsJob !== jobRef || pendingSuggestionsQuery != trimmed) return@launch
+                val res = withContext(Dispatchers.IO) {
+                    InnerTubeClient.getSearchSuggestions(trimmed)
+                }
+                if (suggestionsJob !== jobRef || pendingSuggestionsQuery != trimmed || !isSearchMode || searchItem?.searchField?.hasFocus() != true) {
+                    return@launch
+                }
+                suggestions.clear()
+                suggestions.addAll(res)
+                showingHistory = false
+                suggestionsAdapter.notifyDataSetChanged()
+                suggestionsListView.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                FileLog.e("YtMusicActivity getSearchSuggestions failed", e)
+            }
+        }
+        suggestionsJob = jobRef
+        jobRef?.start()
+    }
+
+    private fun hideSuggestions() {
+        suggestionsJob?.cancel()
+        suggestionsJob = null
+        if (::suggestionsListView.isInitialized) {
+            suggestionsListView.visibility = View.GONE
+        }
+    }
+
+    private fun fillSearchQuery(query: String, submit: Boolean) {
+        val field = searchItem?.searchField ?: return
+        if (submit) {
+            suppressSuggestionsOnTextChange = true
+            field.setText(query)
+            field.setSelection(query.length)
+            suppressSuggestionsOnTextChange = false
+            hideSuggestions()
+            AndroidUtilities.hideKeyboard(field)
+            YtMusicSearchHistory.addQuery(currentAccount, query)
+            performSearch(query, reset = true)
+        } else {
+            field.setText(query)
+            field.setSelection(query.length)
+        }
+    }
+
+    private fun handleSuggestionClick(position: Int) {
+        val offset = if (showingHistory && suggestions.isNotEmpty()) 1 else 0
+        val idx = position - offset
+        val item = suggestions.getOrNull(idx) ?: return
+        when (item) {
+            is YtSearchSuggestion.Query -> fillSearchQuery(item.query, submit = true)
+            is YtSearchSuggestion.DirectItem -> {
+                hideSuggestions()
+                AndroidUtilities.hideKeyboard(searchItem?.searchField)
+                YtMusicPlayback.openItem(
+                    fragment = this,
+                    shelf = YtShelf("", null, listOf(item.item)),
+                    item = item.item,
+                    currentAccount = currentAccount,
+                ) {
+                    onPlaybackUpdated()
+                }
+            }
+        }
+    }
+
+    private fun handleSuggestionLongClick(position: Int): Boolean {
+        return deleteHistoryAtAdapterPos(position)
+    }
+
+    private fun deleteHistoryAtAdapterPos(position: Int): Boolean {
+        if (!showingHistory || suggestions.isEmpty()) return false
+        val idx = position - 1
+        val item = suggestions.getOrNull(idx) as? YtSearchSuggestion.Query ?: return false
+        YtMusicSearchHistory.removeQuery(currentAccount, item.query)
+        showSearchHistory()
+        return true
     }
 
     private fun enterSearchMode() {
@@ -726,6 +941,9 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         retryButton.setTextColor(getThemedColor(Theme.key_featuredStickers_buttonText))
         progressView.setProgressColor(getThemedColor(Theme.key_progressCircle))
         homePullRefreshLayout.updateColors()
+        if (::suggestionsListView.isInitialized) {
+            suggestionsListView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
+        }
     }
 
     private fun updateFilterChips() {
@@ -752,6 +970,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             InnerTubeClient.clearCaches()
             if (!isSearchMode) {
                 loadHomeFeed(forceRefresh = true, fromPullRefresh = false)
+            } else if (::suggestionsListView.isInitialized && suggestionsListView.visibility == View.VISIBLE && !showingHistory && pendingSuggestionsQuery.isNotBlank()) {
+                requestSuggestions(pendingSuggestionsQuery)
             }
         }
     }
@@ -765,6 +985,9 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             }
             if (::searchAdapter.isInitialized) {
                 searchAdapter.notifyDataSetChanged()
+            }
+            if (::suggestionsAdapter.isInitialized) {
+                suggestionsAdapter.notifyDataSetChanged()
             }
         }
         list.add(ThemeDescription(rootLayout, ThemeDescription.FLAG_BACKGROUND, null, null, null, delegate, Theme.key_windowBackgroundWhite))
@@ -937,6 +1160,179 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     )
                 }
             }
+        }
+    }
+
+    private inner class SuggestionsAdapter(private val context: Context) : RecyclerListView.SelectionAdapter() {
+
+        val TYPE_HEADER = 0
+        val TYPE_QUERY = 1
+        val TYPE_DIRECT = 2
+
+        private val hasHeader: Boolean
+            get() = showingHistory && suggestions.isNotEmpty()
+
+        override fun getItemCount(): Int = suggestions.size + if (hasHeader) 1 else 0
+
+        override fun getItemViewType(position: Int): Int {
+            if (hasHeader && position == 0) return TYPE_HEADER
+            val item = suggestions[position - if (hasHeader) 1 else 0]
+            return if (item is YtSearchSuggestion.Query) TYPE_QUERY else TYPE_DIRECT
+        }
+
+        override fun isEnabled(holder: RecyclerView.ViewHolder): Boolean = holder.itemViewType != TYPE_HEADER
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val view: View = when (viewType) {
+                TYPE_HEADER -> HistoryHeaderRow(context)
+                TYPE_QUERY -> QuerySuggestionRow(context)
+                else -> DirectItemSuggestionRow(context)
+            }
+            view.layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            return RecyclerListView.Holder(view)
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            if (hasHeader && position == 0) {
+                (holder.itemView as HistoryHeaderRow).bind()
+                return
+            }
+            val item = suggestions[position - if (hasHeader) 1 else 0]
+            when (item) {
+                is YtSearchSuggestion.Query -> (holder.itemView as QuerySuggestionRow).bind(item)
+                is YtSearchSuggestion.DirectItem -> (holder.itemView as DirectItemSuggestionRow).bind(item.item)
+            }
+        }
+    }
+
+    private inner class HistoryHeaderRow(context: Context) : FrameLayout(context) {
+        private val titleView = TextView(context).apply {
+            text = "Recent searches"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            typeface = AndroidUtilities.bold()
+        }
+        private val clearBtn = TextView(context).apply {
+            text = "Clear"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            typeface = AndroidUtilities.bold()
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            setOnClickListener {
+                YtMusicSearchHistory.clearHistory(currentAccount)
+                suggestions.clear()
+                suggestionsAdapter.notifyDataSetChanged()
+                hideSuggestions()
+            }
+        }
+
+        init {
+            setPadding(dp(16f), dp(8f), dp(8f), dp(4f))
+            addView(titleView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
+            addView(clearBtn, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        }
+
+        fun bind() {
+            titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
+            clearBtn.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText))
+            clearBtn.background = Theme.createRadSelectorDrawable(getThemedColor(Theme.key_listSelector), dp(8f), dp(8f))
+        }
+    }
+
+    private inner class QuerySuggestionRow(context: Context) : FrameLayout(context) {
+        private val iconView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+        }
+        private val textView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        private val fillArrowBtn = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageResource(R.drawable.menu_browser_arrowup)
+        }
+
+        init {
+            addView(iconView, LayoutHelper.createFrame(24, 24f, Gravity.START or Gravity.CENTER_VERTICAL, 16f, 0f, 0f, 0f))
+            addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER_VERTICAL, 56f, 0f, 52f, 0f))
+            addView(fillArrowBtn, LayoutHelper.createFrame(40, 40f, Gravity.END or Gravity.CENTER_VERTICAL, 0f, 0f, 6f, 0f))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(dp(48f), MeasureSpec.EXACTLY),
+            )
+        }
+
+        fun bind(item: YtSearchSuggestion.Query) {
+            background = Theme.getSelectorDrawable(false)
+            iconView.setImageResource(if (item.isHistory) R.drawable.msg_recent else R.drawable.ic_ab_search)
+            val iconColor = getThemedColor(Theme.key_windowBackgroundWhiteGrayIcon)
+            iconView.colorFilter = PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN)
+            fillArrowBtn.colorFilter = PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN)
+            fillArrowBtn.background = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_CIRCLE_20DP)
+            fillArrowBtn.setOnClickListener {
+                fillSearchQuery(item.query, submit = false)
+            }
+            textView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
+            textView.text = item.text
+        }
+    }
+
+    private inner class DirectItemSuggestionRow(context: Context) : FrameLayout(context) {
+        private val coverView = BackupImageView(context)
+        private val titleView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            typeface = AndroidUtilities.bold()
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        private val subtitleView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        init {
+            addView(coverView, LayoutHelper.createFrame(42, 42f, Gravity.START or Gravity.CENTER_VERTICAL, 14f, 0f, 0f, 0f))
+            val textCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+                addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 0f))
+            }
+            addView(textCol, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER_VERTICAL, 68f, 0f, 16f, 0f))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(dp(58f), MeasureSpec.EXACTLY),
+            )
+        }
+
+        fun bind(item: YtItem) {
+            background = Theme.getSelectorDrawable(false)
+            coverView.setRoundRadius(if (item is YtItem.Artist) dp(21f) else dp(6f))
+            val placeholder = ColorDrawable(getThemedColor(Theme.key_windowBackgroundGray))
+            val thumb = item.thumbnailUrl ?: item.largeThumbnailUrl
+            if (!thumb.isNullOrBlank()) {
+                coverView.setImage(ImageLocation.getForPath(thumb), "120_120", placeholder, item)
+            } else {
+                coverView.setImageDrawable(placeholder)
+            }
+            titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
+            subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
+            titleView.text = item.title
+            val sub = when (item) {
+                is YtItem.Song -> "Song • ${item.artist}"
+                is YtItem.Artist -> if (!item.subtitle.isNullOrBlank()) "Artist • ${item.subtitle}" else "Artist"
+                is YtItem.Album -> if (!item.subtitle.isNullOrBlank()) "Album • ${item.subtitle}" else "Album"
+                is YtItem.Playlist -> if (!item.subtitle.isNullOrBlank()) "Playlist • ${item.subtitle}" else "Playlist"
+            }
+            subtitleView.text = sub
         }
     }
 }
