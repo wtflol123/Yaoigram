@@ -12,6 +12,7 @@ import androidx.media3.datasource.TransferListener;
 import org.telegram.messenger.MessageObject;
 import org.telegram.ui.ActionBar.BaseFragment;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class YtMusicHooks {
@@ -56,6 +57,19 @@ public final class YtMusicHooks {
             @Nullable List<MessageObject> queue,
             int currentIndex,
             boolean reversed) {
+    }
+
+    public static void onLoadMoreQueue(
+            @Nullable MessageObject current,
+            @Nullable List<MessageObject> queue,
+            boolean reversed) {
+    }
+
+    @Nullable
+    public static ArrayList<MessageObject> filterNewQueueTracks(
+            @Nullable List<MessageObject> tracks,
+            @Nullable List<MessageObject> existingQueue) {
+        return tracks == null ? null : new ArrayList<>(tracks);
     }
 
     public static void invalidateStream(@Nullable MessageObject messageObject) {

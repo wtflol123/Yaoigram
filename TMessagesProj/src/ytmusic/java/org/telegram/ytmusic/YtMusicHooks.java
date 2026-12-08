@@ -18,6 +18,8 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 public final class YtMusicHooks {
@@ -60,6 +62,7 @@ public final class YtMusicHooks {
 
     public static void onPlaylistReset() {
         YtMusicAutoplayManager.onPlaylistReset();
+        YtMusicPlayback.INSTANCE.onPlaylistReset();
     }
 
     public static void onTrackPlaying(
@@ -68,6 +71,42 @@ public final class YtMusicHooks {
             int currentIndex,
             boolean reversed) {
         YtMusicAutoplayManager.onTrackPlaying(current, queue, currentIndex, reversed);
+    }
+
+    public static void onLoadMoreQueue(
+            @Nullable MessageObject current,
+            @Nullable List<MessageObject> queue,
+            boolean reversed) {
+        YtMusicAutoplayManager.loadMoreFromScroll(current, queue, reversed);
+    }
+
+    @Nullable
+    public static ArrayList<MessageObject> filterNewQueueTracks(
+            @Nullable List<MessageObject> tracks,
+            @Nullable List<MessageObject> existingQueue) {
+        if (tracks == null || tracks.isEmpty()) {
+            return null;
+        }
+        HashSet<String> existingIds = new HashSet<>();
+        if (existingQueue != null) {
+            for (int i = 0; i < existingQueue.size(); i++) {
+                YtTrack t = YtMusicMessageFactory.getTrack(existingQueue.get(i));
+                if (t != null) {
+                    existingIds.add(t.getVideoId());
+                }
+            }
+        }
+        ArrayList<MessageObject> result = new ArrayList<>(tracks.size());
+        for (int i = 0; i < tracks.size(); i++) {
+            MessageObject msg = tracks.get(i);
+            YtTrack t = YtMusicMessageFactory.getTrack(msg);
+            if (t == null) {
+                result.add(msg);
+            } else if (existingIds.add(t.getVideoId())) {
+                result.add(msg);
+            }
+        }
+        return result;
     }
 
     public static void invalidateStream(@Nullable MessageObject messageObject) {

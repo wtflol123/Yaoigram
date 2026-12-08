@@ -17,10 +17,36 @@ import org.telegram.ui.Components.ItemOptions
 
 internal object YtMusicPlayback {
 
+    @Volatile
+    private var activeQueueSourceId: String? = null
+
+    fun onPlaylistReset() {
+        activeQueueSourceId = null
+    }
+
+    fun isActiveQueueSource(sourceId: String?): Boolean {
+        if (sourceId.isNullOrBlank() || sourceId != activeQueueSourceId) return false
+        val playing = MediaController.getInstance().playingMessageObject ?: return false
+        return YtMusicMessageFactory.isYtMusicMessage(playing)
+    }
+
+    fun appendNewTracksToActiveQueue(
+        sourceId: String?,
+        tracks: List<YtTrack>,
+        currentAccount: Int,
+    ) {
+        if (!isActiveQueueSource(sourceId) || tracks.isEmpty()) return
+        val msgs = YtMusicMessageFactory.buildPlaylistMessages(tracks, currentAccount)
+        if (msgs.isNotEmpty()) {
+            MediaController.getInstance().appendYtMusicAutoplayTracks(msgs)
+        }
+    }
+
     fun playQueue(
         tracks: List<YtTrack>,
         startIndex: Int,
         currentAccount: Int,
+        sourceId: String? = null,
         onStarted: (() -> Unit)? = null,
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
@@ -28,16 +54,18 @@ internal object YtMusicPlayback {
         val msgs = YtMusicMessageFactory.buildPlaylistMessages(snapshot, currentAccount)
         if (msgs.isEmpty()) return
         MediaController.getInstance().setPlaylist(msgs, msgs[0], 0L, false, null)
+        activeQueueSourceId = sourceId
         onStarted?.invoke()
     }
 
     fun playShuffled(
         tracks: List<YtTrack>,
         currentAccount: Int,
+        sourceId: String? = null,
         onStarted: (() -> Unit)? = null,
     ) {
         if (tracks.isEmpty()) return
-        playQueue(tracks.shuffled(), 0, currentAccount, onStarted)
+        playQueue(tracks.shuffled(), 0, currentAccount, sourceId = sourceId, onStarted = onStarted)
     }
 
     fun playNextTracks(

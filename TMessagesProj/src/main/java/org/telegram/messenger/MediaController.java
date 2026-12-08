@@ -2904,7 +2904,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             currentSavedMusicList.load();
             return;
         }
-        if (loadingPlaylist || playingMessageObject == null || playingMessageObject.scheduled || DialogObject.isEncryptedDialog(playingMessageObject.getDialogId()) || playlistClassGuid == 0 || YtMusicHooks.isYtMusicMessage(playingMessageObject)) {
+        if (playingMessageObject != null && YtMusicHooks.isYtMusicMessage(playingMessageObject)) {
+            ArrayList<MessageObject> activeList = SharedConfig.shuffleMusic ? shuffledPlaylist : playlist;
+            YtMusicHooks.onLoadMoreQueue(playingMessageObject, activeList, isPlaylistOrderReversed());
+            return;
+        }
+        if (loadingPlaylist || playingMessageObject == null || playingMessageObject.scheduled || DialogObject.isEncryptedDialog(playingMessageObject.getDialogId()) || playlistClassGuid == 0) {
             return;
         }
         if (playlistGlobalSearchParams != null) {
@@ -3146,10 +3151,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (tracks == null || tracks.isEmpty() || playingMessageObject == null || !YtMusicHooks.isYtMusicMessage(playingMessageObject)) {
             return;
         }
+        ArrayList<MessageObject> filtered = YtMusicHooks.filterNewQueueTracks(tracks, playlist);
+        if (filtered == null || filtered.isEmpty()) {
+            return;
+        }
         boolean reversed = isPlaylistOrderReversed();
         boolean added = false;
-        for (int i = 0; i < tracks.size(); i++) {
-            MessageObject item = tracks.get(i);
+        for (int i = 0; i < filtered.size(); i++) {
+            MessageObject item = filtered.get(i);
             if (item == null || !item.isMusic() || playlistMap.containsKey(item.getId())) {
                 continue;
             }
