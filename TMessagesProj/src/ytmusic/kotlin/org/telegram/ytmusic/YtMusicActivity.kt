@@ -277,14 +277,10 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     val total = this@YtMusicActivity.homeLayoutManager.itemCount
                     val lastVisible = this@YtMusicActivity.homeLayoutManager.findLastVisibleItemPosition()
                     if (total > 0 && lastVisible >= total - 3) {
-                        if (recyclerView.isComputingLayout) {
-                            recyclerView.post {
-                                if (::homeListView.isInitialized && homeListView.isAttachedToWindow && fragmentView != null) {
-                                    loadMoreHomeFeed()
-                                }
+                        recyclerView.post {
+                            if (::homeListView.isInitialized && homeListView.isAttachedToWindow && fragmentView != null) {
+                                loadMoreHomeFeed()
                             }
-                        } else {
-                            loadMoreHomeFeed()
                         }
                     }
                 }
@@ -340,14 +336,10 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     val total = this@YtMusicActivity.searchLayoutManager.itemCount
                     val lastVisible = this@YtMusicActivity.searchLayoutManager.findLastVisibleItemPosition()
                     if (total > 0 && lastVisible >= total - 3) {
-                        if (recyclerView.isComputingLayout) {
-                            recyclerView.post {
-                                if (::searchListView.isInitialized && searchListView.isAttachedToWindow && fragmentView != null) {
-                                    performSearch(currentQuery, reset = false)
-                                }
+                        recyclerView.post {
+                            if (::searchListView.isInitialized && searchListView.isAttachedToWindow && fragmentView != null) {
+                                performSearch(currentQuery, reset = false)
                             }
-                        } else {
-                            performSearch(currentQuery, reset = false)
                         }
                     }
                 }
