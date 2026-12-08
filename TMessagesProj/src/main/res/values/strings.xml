@@ -11725,4 +11725,5 @@
     <string name="YtMusicVideoWifiOnly">Video on Wi-Fi only</string>
     <string name="YtMusicVideoWifiRequired">Video playback requires Wi-Fi</string>
     <string name="YtMusicVideoError">Failed to load video, playing audio</string>
+    <string name="YtMusicEmptyLibrary">Nothing here yet</string>
 </resources>

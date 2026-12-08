@@ -252,11 +252,16 @@ internal object InnerTubeClient {
                 return cached
             }
         }
-        val root = executeBrowse(
-            browseId = if (continuation.isNullOrBlank()) browseId else null,
-            continuation = continuation,
-        )
-        val feed = parseHomeFeed(root)
+        val feed = if (browseId == YtLibraryTab.ARTISTS.browseId && continuation.isNullOrBlank()) {
+            val primary = runCatching { fetchAndLogLibrary(browseId, null) }.getOrNull()
+            if (primary != null && primary.shelves.any { it.items.isNotEmpty() }) {
+                primary
+            } else {
+                fetchAndLogLibrary("FEmusic_library_corpus_track_artists", null)
+            }
+        } else {
+            fetchAndLogLibrary(browseId, continuation)
+        }
         if (browseId == YtLibraryTab.LIKED_SONGS.browseId) {
             val set = likedSetFor(account)
             for (shelf in feed.shelves) {
@@ -272,6 +277,28 @@ internal object InnerTubeClient {
                 libraryFeedCache[cacheKey] = feed
             }
         }
+        return feed
+    }
+
+    private fun fetchAndLogLibrary(browseId: String, continuation: String?): YtHomeFeed {
+        val root = try {
+            executeBrowse(
+                browseId = if (continuation.isNullOrBlank()) browseId else null,
+                continuation = continuation,
+            )
+        } catch (e: HttpStatusException) {
+            FileLog.e("YtMusic library [$browseId]: http=${e.statusCode} failed", e)
+            throw e
+        } catch (e: Exception) {
+            FileLog.e("YtMusic library [$browseId]: request failed (${e.javaClass.simpleName})", e)
+            throw e
+        }
+        val feed = parseHomeFeed(root)
+        val totalItems = feed.shelves.sumOf { it.items.size }
+        FileLog.d(
+            "YtMusic library [$browseId]: http=200 rootKeys=${root.keys.joinToString(",")} " +
+                "parsedShelves=${feed.shelves.size} totalItems=$totalItems hasCont=${feed.continuation != null}",
+        )
         return feed
     }
 
@@ -1733,20 +1760,61 @@ internal object InnerTubeClient {
 
     private fun parseHomeFeed(root: JsonObject): YtHomeFeed {
         val sectionList = findPrimarySectionList(root)
-        val sectionContinuation = root["continuationContents"]?.asObj()
-            ?.get("sectionListContinuation")?.asObj()
+        val contContents = root["continuationContents"]?.asObj()
+        val sectionContinuation = contContents?.get("sectionListContinuation")?.asObj()
+        val musicShelfContinuation = contContents?.get("musicShelfContinuation")?.asObj()
+        val gridContinuation = contContents?.get("gridContinuation")?.asObj()
 
         val rawSections = mutableListOf<JsonElement>()
         sectionList?.get("contents")?.asArr()?.let { rawSections.addAll(it) }
         sectionContinuation?.get("contents")?.asArr()?.let { rawSections.addAll(it) }
+        if (sectionList == null && sectionContinuation == null) {
+            findPrimaryTabContent(root)?.let { tabContent ->
+                if (tabContent.containsKey("gridRenderer") || tabContent.containsKey("musicShelfRenderer")) {
+                    rawSections.add(tabContent)
+                }
+            }
+        }
+        if (musicShelfContinuation != null) {
+            rawSections.add(buildJsonObject { put("musicShelfRenderer", musicShelfContinuation) })
+        }
+        if (gridContinuation != null) {
+            rawSections.add(buildJsonObject { put("gridRenderer", gridContinuation) })
+        }
         collectContinuationItems(root, "onResponseReceivedActions", rawSections)
         collectContinuationItems(root, "onResponseReceivedCommands", rawSections)
 
-        val shelves = ArrayList<YtShelf>(rawSections.size)
-        val sectionKeys = ArrayList<String>(rawSections.size)
+        // Unwrap itemSectionRenderer containers if present
+        val expandedSections = ArrayList<JsonObject>(rawSections.size)
         for (sectionEl in rawSections) {
             val section = sectionEl.asObj() ?: continue
+            val itemSection = section["itemSectionRenderer"]?.asObj()
+            if (itemSection != null) {
+                itemSection["contents"]?.asArr()?.forEach { inner ->
+                    inner.asObj()?.let { expandedSections.add(it) }
+                }
+            } else {
+                expandedSections.add(section)
+            }
+        }
+
+        val shelves = ArrayList<YtShelf>(expandedSections.size)
+        val sectionKeys = ArrayList<String>(expandedSections.size)
+        var shelfLevelContToken: String? = null
+        for (section in expandedSections) {
             sectionKeys.add(section.keys.joinToString(","))
+            if (shelfLevelContToken == null) {
+                val ms = section["musicShelfRenderer"]?.asObj()
+                if (ms != null) {
+                    shelfLevelContToken = extractShelfContinuationToken(ms)
+                        ?: extractContinuationItemToken(ms["contents"]?.asArr())
+                }
+                val gr = section["gridRenderer"]?.asObj()
+                if (shelfLevelContToken == null && gr != null) {
+                    shelfLevelContToken = extractSectionContinuationToken(gr)
+                        ?: extractContinuationItemToken(gr["items"]?.asArr())
+                }
+            }
             runCatching { parseSectionToShelf(section) }
                 .onFailure { FileLog.e("InnerTubeClient parseSectionToShelf failed", it) }
                 .getOrNull()
@@ -1755,10 +1823,15 @@ internal object InnerTubeClient {
 
         val tokenFromSectionList = extractSectionContinuationToken(sectionList)
         val tokenFromContinuation = extractSectionContinuationToken(sectionContinuation)
+        val tokenFromMusicShelfCont = extractShelfContinuationToken(musicShelfContinuation)
+        val tokenFromGridCont = extractSectionContinuationToken(gridContinuation)
         val tokenFromItems = extractContinuationItemToken(rawSections)
         val (nextToken, tokenSource) = when {
             !tokenFromSectionList.isNullOrBlank() -> tokenFromSectionList to "sectionList.continuations"
             !tokenFromContinuation.isNullOrBlank() -> tokenFromContinuation to "sectionListContinuation.continuations"
+            !tokenFromMusicShelfCont.isNullOrBlank() -> tokenFromMusicShelfCont to "musicShelfContinuation.continuations"
+            !tokenFromGridCont.isNullOrBlank() -> tokenFromGridCont to "gridContinuation.continuations"
+            !shelfLevelContToken.isNullOrBlank() -> shelfLevelContToken to "shelf.continuations"
             !tokenFromItems.isNullOrBlank() -> tokenFromItems to "continuationItemRenderer"
             else -> null to "none"
         }
@@ -2215,22 +2288,21 @@ internal object InnerTubeClient {
         )
     }
 
+    private fun findPrimaryTabContent(root: JsonObject): JsonObject? {
+        val contents = root["contents"]?.asObj() ?: return null
+        return contents["singleColumnBrowseResultsRenderer"]?.asObj()
+            ?.get("tabs")?.asArr()?.getOrNull(0)?.asObj()
+            ?.get("tabRenderer")?.asObj()
+            ?.get("content")?.asObj()
+            ?: contents["twoColumnBrowseResultsRenderer"]?.asObj()
+                ?.get("tabs")?.asArr()?.getOrNull(0)?.asObj()
+                ?.get("tabRenderer")?.asObj()
+                ?.get("content")?.asObj()
+    }
+
     private fun findPrimarySectionList(root: JsonObject): JsonObject? {
         val contents = root["contents"]?.asObj() ?: return null
-        val singleTab = contents["singleColumnBrowseResultsRenderer"]?.asObj()
-            ?.get("tabs")?.asArr()?.getOrNull(0)?.asObj()
-            ?.get("tabRenderer")?.asObj()
-            ?.get("content")?.asObj()
-            ?.get("sectionListRenderer")?.asObj()
-        if (singleTab != null) return singleTab
-
-        val twoColTab = contents["twoColumnBrowseResultsRenderer"]?.asObj()
-            ?.get("tabs")?.asArr()?.getOrNull(0)?.asObj()
-            ?.get("tabRenderer")?.asObj()
-            ?.get("content")?.asObj()
-            ?.get("sectionListRenderer")?.asObj()
-        if (twoColTab != null) return twoColTab
-
+        findPrimaryTabContent(root)?.get("sectionListRenderer")?.asObj()?.let { return it }
         return contents["sectionListRenderer"]?.asObj()
     }
 
