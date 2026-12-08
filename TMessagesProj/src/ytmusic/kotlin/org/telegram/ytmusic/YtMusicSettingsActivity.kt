@@ -139,7 +139,12 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
             fetchBrandAccounts()
         }
         updateRows()
-        listAdapter?.notifyDataSetChanged()
+        val lv = listView
+        if (lv != null && lv.isComputingLayout) {
+            lv.post { listAdapter?.notifyDataSetChanged() }
+        } else {
+            listAdapter?.notifyDataSetChanged()
+        }
     }
 
     private fun fetchBrandAccounts() {
