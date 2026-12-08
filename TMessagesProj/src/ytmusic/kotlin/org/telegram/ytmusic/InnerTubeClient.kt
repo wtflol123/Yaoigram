@@ -158,6 +158,7 @@ internal object InnerTubeClient {
     private val libraryFeedCache = HashMap<String, YtHomeFeed>()
 
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
+    private val videoStreamCache = ConcurrentHashMap<String, YtResolvedVideoStream>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
     private val searchSuggestionsCache = LruCache<String, List<YtSearchSuggestion>>(100)
     private const val LYRICS_NOT_FOUND_SENTINEL = "\u0000"
@@ -183,6 +184,7 @@ internal object InnerTubeClient {
 
     fun clearCaches() {
         streamCache.clear()
+        videoStreamCache.clear()
         lyricsCache.clear()
         searchSuggestionsCache.evictAll()
         cachedVisitorData = null
@@ -218,10 +220,13 @@ internal object InnerTubeClient {
 
     fun invalidateStream(videoId: String) {
         streamCache.remove(videoId)
+        val prefix = "$videoId:"
+        videoStreamCache.keys.removeIf { it.startsWith(prefix) }
     }
 
     fun clearStreamCache() {
         streamCache.clear()
+        videoStreamCache.clear()
     }
 
     private val likedVideoIdsByAccount = ConcurrentHashMap<Int, MutableSet<String>>()
@@ -908,6 +913,112 @@ internal object InnerTubeClient {
         throw lastError ?: IOException("No playable direct stream found for $videoId")
     }
 
+    fun resolveVideoStream(
+        videoId: String,
+        maxHeight: Int = YtMusicSettings.getVideoQuality().maxHeight,
+        forceRefresh: Boolean = false,
+        excludedClientIds: Set<String> = emptySet(),
+    ): YtResolvedVideoStream {
+        val now = System.currentTimeMillis()
+        val cacheKey = "$videoId:$maxHeight"
+        if (!forceRefresh) {
+            val cached = videoStreamCache[cacheKey]
+            if (cached != null && cached.clientId !in excludedClientIds && now < cached.expiresAtMs - 60_000L) {
+                return cached
+            }
+        }
+
+        val visitorData = ensureVisitorData()
+            ?: throw IOException("Failed to fetch YouTube visitorData")
+
+        var lastError: Exception? = null
+        for (profile in DIRECT_STREAM_CLIENTS) {
+            if (profile.id in excludedClientIds) continue
+            try {
+                val base = if (profile.useMusicPlayerEndpoint) API_BASE_MUSIC else API_BASE_WWW
+                val url = "$base/player".toHttpUrl().newBuilder()
+                    .addQueryParameter("prettyPrint", "false")
+                    .build()
+                    .toString()
+                val reqBody = PlayerRequestBody(
+                    context = buildContext(profile, visitorData, forceAnonymous = true),
+                    videoId = videoId,
+                    contentCheckOk = true,
+                    racyCheckOk = true,
+                    videoCheckOk = if (profile.useMusicPlayerEndpoint) null else true,
+                )
+                val responseText = executePost(
+                    url = url,
+                    client = profile,
+                    visitorData = visitorData,
+                    jsonBody = json.encodeToString(reqBody),
+                    forceAnonymous = true,
+                )
+                val playerResponse = json.decodeFromString<PlayerResponse>(responseText)
+                val status = playerResponse.playabilityStatus?.status
+                if (status != "OK") {
+                    lastError = IOException("${profile.id}: status=$status reason=${playerResponse.playabilityStatus?.reason}")
+                    continue
+                }
+                val streamData = playerResponse.streamingData
+                if (streamData == null) {
+                    lastError = IOException("${profile.id}: missing streamingData")
+                    continue
+                }
+                val ttlMs = (streamData.expiresInSeconds?.toLong() ?: 21_600L).coerceAtLeast(120L) * 1000L
+
+                val adaptiveVideo = selectBestVideoFormat(streamData.adaptiveFormats, maxHeight)
+                val adaptiveAudio = selectBestAudioFormat(streamData)
+                if (adaptiveVideo != null && !adaptiveVideo.url.isNullOrBlank() && adaptiveAudio != null && !adaptiveAudio.url.isNullOrBlank()) {
+                    val resolved = YtResolvedVideoStream(
+                        videoUrl = adaptiveVideo.url,
+                        audioUrl = adaptiveAudio.url,
+                        userAgent = profile.userAgent,
+                        clientId = profile.id,
+                        expiresAtMs = now + ttlMs,
+                    )
+                    videoStreamCache[cacheKey] = resolved
+                    return resolved
+                }
+
+                val progressive = selectBestVideoFormat(streamData.formats, maxHeight)
+                if (progressive != null && !progressive.url.isNullOrBlank()) {
+                    val resolved = YtResolvedVideoStream(
+                        videoUrl = progressive.url,
+                        audioUrl = null,
+                        userAgent = profile.userAgent,
+                        clientId = profile.id,
+                        expiresAtMs = now + ttlMs,
+                    )
+                    videoStreamCache[cacheKey] = resolved
+                    return resolved
+                }
+                lastError = IOException("${profile.id}: no direct unencrypted video format")
+            } catch (e: Exception) {
+                FileLog.e("InnerTubeClient resolveVideoStream(${profile.id}) failed", e)
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("No playable direct video stream found for $videoId")
+    }
+
+    private fun selectBestVideoFormat(
+        formats: List<PlayerResponse.StreamingData.Format>,
+        maxHeight: Int,
+    ): PlayerResponse.StreamingData.Format? {
+        val candidates = formats.filter {
+            it.mimeType.startsWith("video/", ignoreCase = true) && !it.hasCipher && !it.url.isNullOrBlank()
+        }
+        if (candidates.isEmpty()) return null
+        val capped = candidates.filter { (it.height ?: 360) <= maxHeight }
+        val pool = if (capped.isNotEmpty()) capped else candidates
+        return pool.maxWithOrNull(
+            compareBy<PlayerResponse.StreamingData.Format> { it.mimeType.contains("avc1", ignoreCase = true) || it.mimeType.contains("mp4", ignoreCase = true) }
+                .thenBy { it.height ?: 0 }
+                .thenBy { it.averageBitrate ?: it.bitrate },
+        )
+    }
+
     private fun selectBestAudioFormat(streamingData: PlayerResponse.StreamingData): PlayerResponse.StreamingData.Format? {
         val adaptive = streamingData.adaptiveFormats.filter {
             it.mimeType.startsWith("audio/", ignoreCase = true) && !it.hasCipher && !it.url.isNullOrBlank()
@@ -1492,13 +1603,26 @@ internal object InnerTubeClient {
         val seen = HashSet<String>()
         for (el in rawItems) {
             val obj = el.asObj() ?: continue
+            val wrapper = obj["playlistPanelVideoWrapperRenderer"]?.asObj()
             val renderer = obj["playlistPanelVideoRenderer"]?.asObj()
-                ?: obj["playlistPanelVideoWrapperRenderer"]?.asObj()
-                    ?.get("primaryRenderer")?.asObj()
+                ?: wrapper?.get("primaryRenderer")?.asObj()
                     ?.get("playlistPanelVideoRenderer")?.asObj()
                 ?: continue
+            val counterpartRenderer = wrapper?.get("counterpart")?.asArr()
+                ?.firstOrNull()?.asObj()
+                ?.get("counterpartRenderer")?.asObj()
+                ?.get("playlistPanelVideoRenderer")?.asObj()
             val videoId = renderer.str("videoId") ?: continue
             if (!seen.add(videoId)) continue
+            val counterpartVideoId = counterpartRenderer?.str("videoId")
+            val musicVideoType = renderer["navigationEndpoint"]?.asObj()
+                ?.get("watchEndpoint")?.asObj()
+                ?.get("watchEndpointMusicSupportedConfigs")?.asObj()
+                ?.get("watchEndpointMusicConfig")?.asObj()
+                ?.str("musicVideoType")
+            if (result.isEmpty()) {
+                FileLog.d("YtMusic next: type=$musicVideoType hasCounterpart=${counterpartVideoId != null}")
+            }
             val title = renderer["title"]?.asObj()?.runsText() ?: continue
             val runs = renderer["longBylineText"]?.asObj()?.get("runs")?.asArr()
                 ?: renderer["shortBylineText"]?.asObj()?.get("runs")?.asArr()
@@ -1516,6 +1640,8 @@ internal object InnerTubeClient {
                     durationSec = durationSec,
                     thumbnailUrl = scaleThumb(thumb, 180),
                     largeThumbnailUrl = scaleThumb(thumb, 544),
+                    musicVideoType = musicVideoType,
+                    counterpartVideoId = counterpartVideoId,
                 ),
             )
         }

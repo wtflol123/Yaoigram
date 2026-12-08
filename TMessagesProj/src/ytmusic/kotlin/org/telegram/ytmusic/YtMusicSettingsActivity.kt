@@ -57,7 +57,10 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
 
     private var playbackHeaderRow = -1
     private var audioQualityRow = -1
+    private var videoQualityRow = -1
     private var autoplayRow = -1
+    private var preferVideoRow = -1
+    private var videoWifiOnlyRow = -1
     private var historyReportingRow = -1
     private var playbackEndRow = -1
 
@@ -113,7 +116,10 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
 
         playbackHeaderRow = addRow()
         audioQualityRow = addRow()
+        videoQualityRow = addRow()
         autoplayRow = addRow()
+        preferVideoRow = addRow()
+        videoWifiOnlyRow = addRow()
         historyReportingRow = addRow()
         playbackEndRow = addRow()
 
@@ -170,9 +176,20 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
             brandAccountRow -> showBrandAccountDialog()
             signOutRow -> showSignOutDialog()
             audioQualityRow -> showQualityDialog()
+            videoQualityRow -> showVideoQualityDialog()
             autoplayRow -> {
                 val next = !YtMusicSettings.isAutoplayEnabled()
                 YtMusicSettings.setAutoplayEnabled(next)
+                (view as? TextCheckCell)?.setChecked(next)
+            }
+            preferVideoRow -> {
+                val next = !YtMusicSettings.isPreferVideoEnabled()
+                YtMusicSettings.setPreferVideoEnabled(next)
+                (view as? TextCheckCell)?.setChecked(next)
+            }
+            videoWifiOnlyRow -> {
+                val next = !YtMusicSettings.isVideoWifiOnly()
+                YtMusicSettings.setVideoWifiOnly(next)
                 (view as? TextCheckCell)?.setChecked(next)
             }
             historyReportingRow -> {
@@ -234,6 +251,21 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
             BulletinFactory.of(this)
                 .createSimpleBulletin(R.raw.saved_messages, "Signed out of YouTube Music")
                 .show()
+        }
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+        showDialog(builder.create())
+    }
+
+    private fun showVideoQualityDialog() {
+        val activity = parentActivity ?: return
+        val qualities = YtVideoQuality.entries
+        val labels = qualities.map { it.label }.toTypedArray()
+        val builder = AlertDialog.Builder(activity, resourcesProvider)
+        builder.setTitle(LocaleController.getString(R.string.YtMusicVideoQuality))
+        builder.setItems(labels) { _, which ->
+            val selected = qualities.getOrNull(which) ?: return@setItems
+            YtMusicSettings.setVideoQuality(selected)
+            listAdapter?.notifyItemChanged(videoQualityRow)
         }
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(builder.create())
@@ -347,6 +379,8 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
                     val cell = holder.itemView as TextSettingsCell
                     if (position == audioQualityRow) {
                         cell.setTextAndValue("Audio quality", YtMusicSettings.getAudioQuality().label, true)
+                    } else if (position == videoQualityRow) {
+                        cell.setTextAndValue(LocaleController.getString(R.string.YtMusicVideoQuality), YtMusicSettings.getVideoQuality().label, true)
                     } else if (position == brandAccountRow) {
                         val activeName = brandAccounts.firstOrNull {
                             it.pageId == credentials?.delegatedSessionId
@@ -358,6 +392,8 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
                     val cell = holder.itemView as TextCheckCell
                     when (position) {
                         autoplayRow -> cell.setTextAndCheck("Autoplay", YtMusicSettings.isAutoplayEnabled(), true)
+                        preferVideoRow -> cell.setTextAndCheck(LocaleController.getString(R.string.YtMusicPreferVideo), YtMusicSettings.isPreferVideoEnabled(), true)
+                        videoWifiOnlyRow -> cell.setTextAndCheck(LocaleController.getString(R.string.YtMusicVideoWifiOnly), YtMusicSettings.isVideoWifiOnly(), true)
                         historyReportingRow -> cell.setTextAndValueAndCheck(
                             LocaleController.getString(R.string.YtMusicHistoryReporting),
                             LocaleController.getString(R.string.YtMusicHistoryReportingDesc),
@@ -394,8 +430,8 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
         override fun getItemViewType(position: Int): Int = when (position) {
             accountHeaderRow, playbackHeaderRow, dataHeaderRow -> TYPE_HEADER
             accountProfileRow -> TYPE_ACCOUNT_CARD
-            brandAccountRow, audioQualityRow -> TYPE_SETTINGS
-            autoplayRow, historyReportingRow -> TYPE_CHECK
+            brandAccountRow, audioQualityRow, videoQualityRow -> TYPE_SETTINGS
+            autoplayRow, preferVideoRow, videoWifiOnlyRow, historyReportingRow -> TYPE_CHECK
             signInRow, signOutRow, clearHistoryRow, clearCacheRow -> TYPE_TEXT
             accountEndRow, playbackEndRow -> TYPE_SHADOW
             else -> TYPE_SHADOW

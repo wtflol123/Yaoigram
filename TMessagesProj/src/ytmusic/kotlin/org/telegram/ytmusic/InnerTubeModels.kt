@@ -18,6 +18,19 @@ internal data class YtTrack(
     val thumbnailUrl: String? = null,
     val largeThumbnailUrl: String? = null,
     val setVideoId: String? = null,
+    val musicVideoType: String? = null,
+    val counterpartVideoId: String? = null,
+) {
+    val canToggleVideo: Boolean
+        get() = musicVideoType == "MUSIC_VIDEO_TYPE_ATV" && !counterpartVideoId.isNullOrBlank()
+}
+
+internal data class YtResolvedVideoStream(
+    val videoUrl: String,
+    val audioUrl: String? = null,
+    val userAgent: String,
+    val clientId: String,
+    val expiresAtMs: Long,
 )
 
 internal sealed interface YtItem {
@@ -305,6 +318,7 @@ internal data class PlayerResponse(
             val averageBitrate: Int? = null,
             val contentLength: Long? = null,
             val audioQuality: String? = null,
+            val height: Int? = null,
             val approxDurationMs: String? = null,
             val audioSampleRate: Int? = null,
             val audioChannels: Int? = null,

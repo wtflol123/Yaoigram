@@ -16,12 +16,27 @@ internal enum class YtAudioQuality(val key: String, val label: String) {
     }
 }
 
+internal enum class YtVideoQuality(val key: String, val label: String, val maxHeight: Int) {
+    P360("360p", "360p", 360),
+    P480("480p", "480p", 480),
+    P720("720p", "720p", 720),
+    P1080("1080p", "1080p", 1080);
+
+    companion object {
+        fun fromKey(key: String?): YtVideoQuality =
+            entries.firstOrNull { it.key == key } ?: P360
+    }
+}
+
 internal object YtMusicSettings {
 
     private const val PREFS_NAME = "ytmusic_prefs"
     private const val KEY_AUTOPLAY = "autoplay_enabled"
     private const val KEY_AUDIO_QUALITY = "audio_quality"
     private const val KEY_HISTORY_REPORTING = "history_reporting_enabled"
+    private const val KEY_VIDEO_QUALITY = "video_quality"
+    private const val KEY_PREFER_VIDEO = "prefer_video"
+    private const val KEY_VIDEO_WIFI_ONLY = "video_wifi_only"
 
     private fun prefs(): SharedPreferences =
         ApplicationLoader.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,5 +62,28 @@ internal object YtMusicSettings {
         if (prev != quality) {
             InnerTubeClient.clearStreamCache()
         }
+    }
+
+    fun getVideoQuality(): YtVideoQuality =
+        YtVideoQuality.fromKey(prefs().getString(KEY_VIDEO_QUALITY, YtVideoQuality.P360.key))
+
+    fun setVideoQuality(quality: YtVideoQuality) {
+        val prev = getVideoQuality()
+        prefs().edit().putString(KEY_VIDEO_QUALITY, quality.key).apply()
+        if (prev != quality) {
+            InnerTubeClient.clearStreamCache()
+        }
+    }
+
+    fun isPreferVideoEnabled(): Boolean = prefs().getBoolean(KEY_PREFER_VIDEO, false)
+
+    fun setPreferVideoEnabled(enabled: Boolean) {
+        prefs().edit().putBoolean(KEY_PREFER_VIDEO, enabled).apply()
+    }
+
+    fun isVideoWifiOnly(): Boolean = prefs().getBoolean(KEY_VIDEO_WIFI_ONLY, false)
+
+    fun setVideoWifiOnly(enabled: Boolean) {
+        prefs().edit().putBoolean(KEY_VIDEO_WIFI_ONLY, enabled).apply()
     }
 }

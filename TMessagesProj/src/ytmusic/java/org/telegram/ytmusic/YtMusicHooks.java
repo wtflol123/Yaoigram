@@ -1,6 +1,8 @@
 package org.telegram.ytmusic;
 
 import android.net.Uri;
+import android.view.TextureView;
+import android.widget.FrameLayout;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.Nullable;
@@ -16,6 +18,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.VideoPlayer;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -197,6 +200,71 @@ public final class YtMusicHooks {
 
     public static void onPlaybackTrackingStop() {
         YtMusicPlaybackTracker.INSTANCE.onTrackStopped();
+    }
+
+    public static boolean canToggleVideo(@Nullable MessageObject messageObject) {
+        return YtMusicVideoController.canToggleVideo(messageObject);
+    }
+
+    public static boolean isVideoModeActive() {
+        return YtMusicVideoController.isVideoModeActive();
+    }
+
+    public static void toggleVideo(
+            @Nullable FrameLayout container,
+            @Nullable TextureView textureView,
+            @Nullable MessageObject messageObject) {
+        YtMusicVideoController.toggleVideo(container, textureView, messageObject);
+    }
+
+    public static void maybeAutoStartVideo(
+            @Nullable FrameLayout container,
+            @Nullable TextureView textureView,
+            @Nullable MessageObject messageObject) {
+        YtMusicVideoController.maybeAutoStartVideo(container, textureView, messageObject);
+    }
+
+    public static void switchToAudio(@Nullable MessageObject messageObject) {
+        YtMusicVideoController.switchToAudio(messageObject, null, false);
+    }
+
+    public static void attachVideoTextureView(@Nullable TextureView textureView) {
+        YtMusicVideoController.attachTextureView(textureView);
+    }
+
+    public static void setVideoUiListener(@Nullable Runnable listener) {
+        if (listener == null) {
+            YtMusicVideoController.INSTANCE.setUiStateListener(null);
+        } else {
+            YtMusicVideoController.INSTANCE.setUiStateListener(() -> {
+                listener.run();
+                return kotlin.Unit.INSTANCE;
+            });
+        }
+    }
+
+    public static void onVideoPlayerReady(@Nullable VideoPlayer player, @Nullable MessageObject messageObject) {
+        YtMusicVideoController.onPlayerReady(player, messageObject);
+    }
+
+    public static boolean onVideoPlayerError(@Nullable VideoPlayer player, @Nullable MessageObject messageObject) {
+        return YtMusicVideoController.onPlayerError(player, messageObject);
+    }
+
+    public static void onVideoTrackChanged(@Nullable VideoPlayer player, @Nullable MessageObject messageObject) {
+        YtMusicVideoController.onTrackChanged(player, messageObject);
+    }
+
+    public static float getVideoAspectRatio() {
+        return YtMusicVideoController.getVideoAspectRatio();
+    }
+
+    public static int getVideoRotation() {
+        return YtMusicVideoController.getVideoRotation();
+    }
+
+    public static void onVideoSizeChanged(int width, int height, int rotation, float pixelRatio) {
+        YtMusicVideoController.onVideoSizeChanged(width, height, rotation, pixelRatio);
     }
 
     @Nullable
