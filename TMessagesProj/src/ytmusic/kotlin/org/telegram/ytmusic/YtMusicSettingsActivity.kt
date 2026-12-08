@@ -27,7 +27,6 @@ import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.Theme
-import org.telegram.ui.Cells.HeaderCell
 import org.telegram.ui.Cells.TextCell
 import org.telegram.ui.Cells.TextCheckCell
 import org.telegram.ui.Cells.TextSettingsCell
@@ -36,6 +35,7 @@ import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.RecyclerListView
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity
+import tw.nekomimi.nekogram.ui.cells.HeaderCell
 
 internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
 
