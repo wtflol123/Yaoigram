@@ -45,7 +45,6 @@ import org.telegram.ui.ActionBar.ThemeDescription
 import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.FragmentContextView
-import org.telegram.ui.Components.ItemOptions
 import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.RadialProgressView
 import org.telegram.ui.Components.RecyclerListView
@@ -141,7 +140,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 if (id == -1) {
                     finishFragment()
                 } else if (id == 2) {
-                    settingsItem?.let { showSettingsMenu(it) }
+                    presentFragment(YtMusicSettingsActivity())
                 }
             }
         })
@@ -211,7 +210,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 }
             })
         searchItem?.setSearchFieldHint(LocaleController.getString(R.string.YtMusicSearchHint))
-        settingsItem = menu.addItem(2, R.drawable.ic_ab_other)
+        settingsItem = menu.addItem(2, R.drawable.msg_settings)
 
         rootLayout = FrameLayout(context)
         rootLayout.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite))
@@ -483,24 +482,6 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     override fun onResume() {
         super.onResume()
         updateContentTopMargin()
-    }
-
-    private fun showSettingsMenu(anchor: View) {
-        val options = ItemOptions.makeOptions(this, anchor)
-        val autoplayOn = YtMusicSettings.isAutoplayEnabled()
-        options.addChecked(autoplayOn, "Autoplay") {
-            options.dismiss()
-            YtMusicSettings.setAutoplayEnabled(!autoplayOn)
-        }
-        options.addGap()
-        val currentQuality = YtMusicSettings.getAudioQuality()
-        for (quality in YtAudioQuality.entries) {
-            options.addChecked(quality == currentQuality, "Quality: ${quality.label}") {
-                options.dismiss()
-                YtMusicSettings.setAudioQuality(quality)
-            }
-        }
-        options.show()
     }
 
     private fun updateContentTopMargin() {
