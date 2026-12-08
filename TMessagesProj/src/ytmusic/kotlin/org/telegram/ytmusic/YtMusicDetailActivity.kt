@@ -222,14 +222,10 @@ internal class YtMusicDetailActivity private constructor(
                     val total = this@YtMusicDetailActivity.layoutManager.itemCount
                     val lastVisible = this@YtMusicDetailActivity.layoutManager.findLastVisibleItemPosition()
                     if (total > 0 && lastVisible >= total - 3) {
-                        if (recyclerView.isComputingLayout) {
-                            recyclerView.post {
-                                if (::listView.isInitialized && listView.isAttachedToWindow && fragmentView != null) {
-                                    loadMorePlaylistTracks()
-                                }
+                        recyclerView.post {
+                            if (::listView.isInitialized && listView.isAttachedToWindow && fragmentView != null) {
+                                loadMorePlaylistTracks()
                             }
-                        } else {
-                            loadMorePlaylistTracks()
                         }
                     }
                 }

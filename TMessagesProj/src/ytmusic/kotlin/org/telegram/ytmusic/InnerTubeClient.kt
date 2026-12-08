@@ -309,7 +309,7 @@ internal object InnerTubeClient {
         } else {
             ""
         }
-        android.util.Log.d(
+        android.util.Log.i(
             "YtMusic",
             "library [$browseId]: http=200 rootKeys=${root.keys.joinToString(",")} " +
                 "parsedShelves=${feed.shelves.size} totalItems=$totalItems hasCont=${feed.continuation != null}$extraKeys",
