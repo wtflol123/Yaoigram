@@ -864,7 +864,9 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                         InnerTubeClient.browseHome(continuation = null, forceRefresh = forceRefresh)
                     }
                 }
-                if (homeJob !== jobRef) return@launch
+                if (homeJob !== jobRef || isLibraryTab != loadLibrary || (loadLibrary && activeLibraryTab.browseId != libBrowseId)) {
+                    return@launch
+                }
                 homeShelves.clear()
                 homeShelves.addAll(feed.shelves)
                 homeContinuationToken = feed.continuation

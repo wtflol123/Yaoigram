@@ -253,7 +253,12 @@ internal object InnerTubeClient {
             }
         }
         val feed = if (browseId == YtLibraryTab.ARTISTS.browseId && continuation.isNullOrBlank()) {
-            val primary = runCatching { fetchAndLogLibrary(browseId, null) }.getOrNull()
+            val primary = try {
+                fetchAndLogLibrary(browseId, null)
+            } catch (e: Exception) {
+                FileLog.e("YtMusic library [$browseId]: primary failed, trying fallback", e)
+                null
+            }
             if (primary != null && primary.shelves.any { it.items.isNotEmpty() }) {
                 primary
             } else {
@@ -295,9 +300,18 @@ internal object InnerTubeClient {
         }
         val feed = parseHomeFeed(root)
         val totalItems = feed.shelves.sumOf { it.items.size }
+        val extraKeys = if (feed.shelves.isEmpty()) {
+            val tabKeys = findPrimaryTabContent(root)?.keys?.joinToString(",") ?: "none"
+            val secKeys = findPrimarySectionList(root)?.get("contents")?.asArr()
+                ?.mapNotNull { it.asObj()?.keys?.joinToString(",") }
+                ?.joinToString(";") ?: "none"
+            " tabKeys=$tabKeys secKeys=$secKeys"
+        } else {
+            ""
+        }
         FileLog.d(
             "YtMusic library [$browseId]: http=200 rootKeys=${root.keys.joinToString(",")} " +
-                "parsedShelves=${feed.shelves.size} totalItems=$totalItems hasCont=${feed.continuation != null}",
+                "parsedShelves=${feed.shelves.size} totalItems=$totalItems hasCont=${feed.continuation != null}$extraKeys",
         )
         return feed
     }
