@@ -127,6 +127,11 @@ internal class YtMusicDetailActivity private constructor(
     private val rows = ArrayList<Row>()
     private var continuationToken: String? = null
     private var isLoadingMore = false
+    private var moreError = false
+    private var consecutiveEmptyPages = 0
+
+    private val detailSourceId: String
+        get() = "detail:$browseId"
 
     override fun onFragmentCreate(): Boolean {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -178,7 +183,7 @@ internal class YtMusicDetailActivity private constructor(
             setOnItemClickListener { _, position ->
                 val row = rows.getOrNull(position) ?: return@setOnItemClickListener
                 if (row is Row.TrackRow) {
-                    YtMusicPlayback.playQueue(tracks, row.trackIndex, currentAccount) {
+                    YtMusicPlayback.playQueue(tracks, row.trackIndex, currentAccount, sourceId = detailSourceId) {
                         onPlaybackUpdated()
                     }
                 }
@@ -206,10 +211,10 @@ internal class YtMusicDetailActivity private constructor(
             }
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    if (dy <= 0 || isLoadingMore || continuationToken.isNullOrBlank()) return
+                    if (dy <= 0 || isLoadingMore || moreError || continuationToken.isNullOrBlank()) return
                     val total = this@YtMusicDetailActivity.layoutManager.itemCount
                     val lastVisible = this@YtMusicDetailActivity.layoutManager.findLastVisibleItemPosition()
-                    if (total > 0 && lastVisible >= total - 5) {
+                    if (total > 0 && lastVisible >= total - 3) {
                         loadMorePlaylistTracks()
                     }
                 }
@@ -291,11 +296,45 @@ internal class YtMusicDetailActivity private constructor(
         }
     }
 
+    private fun postAdapterUpdate(block: () -> Unit) {
+        if (!::listView.isInitialized) return
+        listView.post {
+            if (::listView.isInitialized && listView.isAttachedToWindow && fragmentView != null) {
+                block()
+            }
+        }
+    }
+
+    private fun scheduleViewportFillCheck() {
+        if (!::listView.isInitialized || mode != Mode.ALBUM_OR_PLAYLIST) return
+        listView.post {
+            maybeLoadMoreToFillViewport()
+        }
+    }
+
+    private fun maybeLoadMoreToFillViewport() {
+        if (!::listView.isInitialized || mode != Mode.ALBUM_OR_PLAYLIST || isLoadingMore || moreError) {
+            return
+        }
+        if (continuationToken.isNullOrBlank() || consecutiveEmptyPages >= 2) {
+            return
+        }
+        val canScrollDown = listView.canScrollVertically(1)
+        val total = layoutManager.itemCount
+        val lastVisible = layoutManager.findLastVisibleItemPosition()
+        val nearEnd = total > 0 && lastVisible >= total - 3
+        if (!canScrollDown || nearEnd) {
+            loadMorePlaylistTracks()
+        }
+    }
+
     private fun loadInitial(fromPullRefresh: Boolean) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadMoreJob = null
         isLoadingMore = false
+        moreError = false
+        consecutiveEmptyPages = 0
         if (!fromPullRefresh && rows.isEmpty()) {
             updateState(loading = true, errorMessage = null)
         }
@@ -336,6 +375,7 @@ internal class YtMusicDetailActivity private constructor(
                 }
                 pullRefreshLayout.setRefreshing(false)
                 updateState(loading = false, errorMessage = null)
+                scheduleViewportFillCheck()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -359,7 +399,11 @@ internal class YtMusicDetailActivity private constructor(
     private fun loadMorePlaylistTracks() {
         if (mode != Mode.ALBUM_OR_PLAYLIST || isLoadingMore || continuationToken.isNullOrBlank()) return
         val token = continuationToken ?: return
+        moreError = false
         isLoadingMore = true
+        postAdapterUpdate {
+            adapter.notifyDataSetChanged()
+        }
         var jobRef: Job? = null
         jobRef = scope?.launch(start = CoroutineStart.LAZY) {
             try {
@@ -367,24 +411,52 @@ internal class YtMusicDetailActivity private constructor(
                     InnerTubeClient.browseAlbumOrPlaylist(browseId, continuation = token, isAlbumHint = isAlbumHint)
                 }
                 if (loadMoreJob !== jobRef) return@launch
+                val prevRowsSize = rows.size
                 val existing = tracks.mapTo(HashSet()) { it.videoId }
                 val newTracks = more.tracks.filter { existing.add(it.videoId) }
                 tracks.addAll(newTracks)
-                continuationToken = more.continuation
+                if (newTracks.isEmpty()) {
+                    consecutiveEmptyPages++
+                } else {
+                    consecutiveEmptyPages = 0
+                }
+                val next = more.continuation
+                continuationToken = if (next == token) null else next
                 isLoadingMore = false
-                rebuildRows()
+                moreError = false
+                rebuildRows(notify = false)
+                val insertedCount = rows.size - prevRowsSize
+                postAdapterUpdate {
+                    if (insertedCount > 0) {
+                        if (prevRowsSize > 0) {
+                            adapter.notifyItemChanged(prevRowsSize - 1)
+                        }
+                        adapter.notifyItemRemoved(prevRowsSize)
+                        adapter.notifyItemRangeInserted(prevRowsSize, insertedCount)
+                    } else {
+                        adapter.notifyDataSetChanged()
+                    }
+                }
+                if (newTracks.isNotEmpty()) {
+                    YtMusicPlayback.appendNewTracksToActiveQueue(detailSourceId, newTracks, currentAccount)
+                }
+                scheduleViewportFillCheck()
             } catch (e: CancellationException) {
                 if (loadMoreJob === jobRef) {
                     isLoadingMore = false
+                    postAdapterUpdate {
+                        adapter.notifyDataSetChanged()
+                    }
                 }
                 throw e
             } catch (e: Exception) {
                 FileLog.e("YtMusicDetailActivity continuation failed", e)
                 if (loadMoreJob === jobRef) {
                     isLoadingMore = false
-                    BulletinFactory.of(this@YtMusicDetailActivity)
-                        .createErrorBulletin(LocaleController.getString(R.string.YtMusicLoadError))
-                        .show()
+                    moreError = true
+                    postAdapterUpdate {
+                        adapter.notifyDataSetChanged()
+                    }
                 }
             }
         }
@@ -392,7 +464,7 @@ internal class YtMusicDetailActivity private constructor(
         jobRef?.start()
     }
 
-    private fun rebuildRows() {
+    private fun rebuildRows(notify: Boolean = true) {
         rows.clear()
         when (mode) {
             Mode.ALBUM_OR_PLAYLIST -> {
@@ -421,7 +493,9 @@ internal class YtMusicDetailActivity private constructor(
                 }
             }
         }
-        adapter.notifyDataSetChanged()
+        if (notify) {
+            adapter.notifyDataSetChanged()
+        }
     }
 
     private fun updateState(loading: Boolean, errorMessage: String?) {
@@ -479,14 +553,25 @@ internal class YtMusicDetailActivity private constructor(
         private val TYPE_SECTION_TITLE = 1
         private val TYPE_TRACK = 2
         private val TYPE_SHELF = 3
+        private val TYPE_LOADING_FOOTER = 4
+        private val TYPE_RETRY_FOOTER = 5
 
-        override fun getItemCount(): Int = rows.size
+        private val hasFooter: Boolean
+            get() = mode == Mode.ALBUM_OR_PLAYLIST && (isLoadingMore || (moreError && !continuationToken.isNullOrBlank()))
 
-        override fun getItemViewType(position: Int): Int = when (rows[position]) {
-            is Row.Header -> TYPE_HEADER
-            is Row.SectionTitle -> TYPE_SECTION_TITLE
-            is Row.TrackRow -> TYPE_TRACK
-            is Row.ShelfRow -> TYPE_SHELF
+        override fun getItemCount(): Int = rows.size + if (hasFooter) 1 else 0
+
+        override fun getItemViewType(position: Int): Int = if (position < rows.size) {
+            when (rows[position]) {
+                is Row.Header -> TYPE_HEADER
+                is Row.SectionTitle -> TYPE_SECTION_TITLE
+                is Row.TrackRow -> TYPE_TRACK
+                is Row.ShelfRow -> TYPE_SHELF
+            }
+        } else if (isLoadingMore) {
+            TYPE_LOADING_FOOTER
+        } else {
+            TYPE_RETRY_FOOTER
         }
 
         override fun isEnabled(holder: RecyclerView.ViewHolder): Boolean = holder.itemViewType == TYPE_TRACK
@@ -495,6 +580,45 @@ internal class YtMusicDetailActivity private constructor(
             val view: View = when (viewType) {
                 TYPE_HEADER -> DetailHeaderView(context)
                 TYPE_SECTION_TITLE -> SectionTitleView(context)
+                TYPE_LOADING_FOOTER -> FrameLayout(context).apply {
+                    setPadding(0, dp(14f), 0, dp(14f))
+                    addView(
+                        RadialProgressView(context).apply {
+                            setSize(dp(24f))
+                            setProgressColor(getThemedColor(Theme.key_progressCircle))
+                        },
+                        LayoutHelper.createFrame(24, 24, Gravity.CENTER),
+                    )
+                }
+                TYPE_RETRY_FOOTER -> LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+                    addView(
+                        TextView(context).apply {
+                            text = LocaleController.getString(R.string.YtMusicLoadError)
+                            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText2))
+                        },
+                        LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 12f, 0f),
+                    )
+                    addView(
+                        TextView(context).apply {
+                            text = LocaleController.getString(R.string.Retry)
+                            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                            typeface = AndroidUtilities.bold()
+                            setPadding(dp(16f), dp(7f), dp(16f), dp(7f))
+                            background = Theme.createSimpleSelectorRoundRectDrawable(
+                                dp(16f),
+                                getThemedColor(Theme.key_featuredStickers_addButton),
+                                getThemedColor(Theme.key_featuredStickers_addButtonPressed),
+                            )
+                            setTextColor(getThemedColor(Theme.key_featuredStickers_buttonText))
+                            setOnClickListener { loadMorePlaylistTracks() }
+                        },
+                        LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT),
+                    )
+                }
                 TYPE_SHELF -> YtMusicShelfCell(context, resourceProvider).apply {
                     onItemClick = { shelf, item, _ ->
                         YtMusicPlayback.openItem(this@YtMusicDetailActivity, shelf, item, currentAccount) {
@@ -533,6 +657,7 @@ internal class YtMusicDetailActivity private constructor(
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            if (position !in rows.indices) return
             when (val row = rows[position]) {
                 is Row.Header -> (holder.itemView as DetailHeaderView).bind()
                 is Row.SectionTitle -> (holder.itemView as SectionTitleView).bind(row.title)
@@ -631,10 +756,10 @@ internal class YtMusicDetailActivity private constructor(
                 gravity = Gravity.CENTER
             }
             playAllBtn = createActionPill(context, "Play all", R.drawable.msg_round_play_m, primary = true) {
-                YtMusicPlayback.playQueue(tracks, 0, currentAccount) { onPlaybackUpdated() }
+                YtMusicPlayback.playQueue(tracks, 0, currentAccount, sourceId = detailSourceId) { onPlaybackUpdated() }
             }
             shuffleBtn = createActionPill(context, "Shuffle", R.drawable.player_new_repeat_shuffle, primary = false) {
-                YtMusicPlayback.playShuffled(tracks, currentAccount) { onPlaybackUpdated() }
+                YtMusicPlayback.playShuffled(tracks, currentAccount, sourceId = detailSourceId) { onPlaybackUpdated() }
             }
             playNextBtn = createActionPill(context, LocaleController.getString(R.string.YtMusicPlayNext), R.drawable.msg_forward, primary = false) {
                 YtMusicPlayback.playNextTracks(this@YtMusicDetailActivity, tracks, currentAccount) { onPlaybackUpdated() }

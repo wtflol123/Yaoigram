@@ -71,6 +71,55 @@ internal object YtMusicAutoplayManager {
             return
         }
 
+        val account = current?.currentAccount ?: return
+        launchFetch(
+            account = account,
+            queue = queue,
+            currentTrack = currentTrack,
+            videoToUse = currentTrack.videoId,
+            tokenToUse = tokenToUse,
+            requireAutoplayEnabled = true,
+        )
+    }
+
+    @JvmStatic
+    fun loadMoreFromScroll(
+        current: MessageObject?,
+        queue: List<MessageObject>?,
+        reversed: Boolean,
+    ) {
+        if (suppressAutoplay) return
+        val currentTrack = YtMusicMessageFactory.getTrack(current) ?: return
+        if (queue.isNullOrEmpty()) return
+        if (fetchJob?.isActive == true) return
+
+        val tokenToUse = continuationToken
+        val tailMsg = if (reversed) queue.lastOrNull() else queue.firstOrNull()
+        val tailTrack = YtMusicMessageFactory.getTrack(tailMsg) ?: currentTrack
+        val videoToUse = if (!tokenToUse.isNullOrBlank()) currentTrack.videoId else tailTrack.videoId
+        if (tokenToUse.isNullOrBlank() && exhaustedForSeed == videoToUse) {
+            return
+        }
+
+        val account = current?.currentAccount ?: return
+        launchFetch(
+            account = account,
+            queue = queue,
+            currentTrack = currentTrack,
+            videoToUse = videoToUse,
+            tokenToUse = tokenToUse,
+            requireAutoplayEnabled = false,
+        )
+    }
+
+    private fun launchFetch(
+        account: Int,
+        queue: List<MessageObject>,
+        currentTrack: YtTrack,
+        videoToUse: String,
+        tokenToUse: String?,
+        requireAutoplayEnabled: Boolean,
+    ) {
         val existingIds = HashSet<String>(queue.size + 2)
         existingIds.add(currentTrack.videoId)
         for (msg in queue) {
@@ -78,9 +127,6 @@ internal object YtMusicAutoplayManager {
         }
 
         val activeSession = sessionId
-        val videoToUse = currentTrack.videoId
-        val account = current?.currentAccount ?: return
-
         fetchJob = scope.launch {
             try {
                 val page = withContext(Dispatchers.IO) {
@@ -90,7 +136,7 @@ internal object YtMusicAutoplayManager {
                         InnerTubeClient.fetchRadioQueuePage(videoId = videoToUse)
                     }
                 }
-                if (activeSession != sessionId || !YtMusicSettings.isAutoplayEnabled()) {
+                if (activeSession != sessionId || (requireAutoplayEnabled && !YtMusicSettings.isAutoplayEnabled())) {
                     return@launch
                 }
                 val newTracks = page.tracks.filter { existingIds.add(it.videoId) }

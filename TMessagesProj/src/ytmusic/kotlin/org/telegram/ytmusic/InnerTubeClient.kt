@@ -617,7 +617,7 @@ internal object InnerTubeClient {
                     .build()
                     .toString()
                 val reqBody = PlayerRequestBody(
-                    context = buildContext(profile, visitorData),
+                    context = buildContext(profile, visitorData, forceAnonymous = true),
                     videoId = videoId,
                     contentCheckOk = true,
                     racyCheckOk = true,
@@ -628,6 +628,7 @@ internal object InnerTubeClient {
                     client = profile,
                     visitorData = visitorData,
                     jsonBody = json.encodeToString(reqBody),
+                    forceAnonymous = true,
                 )
                 val playerResponse = json.decodeFromString<PlayerResponse>(responseText)
                 val status = playerResponse.playabilityStatus?.status
@@ -774,7 +775,12 @@ internal object InnerTubeClient {
     ): String {
         val origin = if (client.useMusicPlayerEndpoint || client.clientName == "WEB_REMIX") ORIGIN_MUSIC else ORIGIN_WWW
         val referer = if (origin == ORIGIN_MUSIC) REFERER_MUSIC else REFERER_WWW
-        val creds = if (forceAnonymous) null else (credsOverride ?: YtMusicCredentialStore.load(UserConfig.selectedAccount))
+        val allowWebAuth = !forceAnonymous && client.clientName == "WEB_REMIX"
+        val creds = if (allowWebAuth) {
+            credsOverride ?: YtMusicCredentialStore.load(UserConfig.selectedAccount)
+        } else {
+            null
+        }
         val effectiveVisitor = creds?.visitorData?.takeIf { it.isNotBlank() } ?: visitorData
 
         val reqBuilder = Request.Builder()
@@ -790,7 +796,7 @@ internal object InnerTubeClient {
             .header("Accept-Language", acceptLanguageHeader())
             .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
 
-        if (creds != null && creds.isValid && (origin == ORIGIN_MUSIC || client.clientName == "WEB_REMIX")) {
+        if (creds != null && creds.isValid && client.clientName == "WEB_REMIX") {
             reqBuilder.header("Cookie", creds.cookie)
             reqBuilder.header("X-Goog-AuthUser", creds.authUser.ifBlank { "0" })
             buildSapisidAuthHeader(creds.cookie, ORIGIN_MUSIC)?.let { authHeader ->
@@ -819,7 +825,12 @@ internal object InnerTubeClient {
         credsOverride: YtMusicCredentials? = null,
         forceAnonymous: Boolean = false,
     ): InnerTubeContext {
-        val creds = if (forceAnonymous) null else (credsOverride ?: YtMusicCredentialStore.load(UserConfig.selectedAccount))
+        val allowWebAuth = !forceAnonymous && client.clientName == "WEB_REMIX"
+        val creds = if (allowWebAuth) {
+            credsOverride ?: YtMusicCredentialStore.load(UserConfig.selectedAccount)
+        } else {
+            null
+        }
         val effectiveVisitor = creds?.visitorData?.takeIf { it.isNotBlank() } ?: visitorData
         val onBehalfOfUser = if (client.clientName == "WEB_REMIX") {
             creds?.delegatedSessionId?.takeIf { it.isNotBlank() }
