@@ -244,7 +244,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         buildLibraryNavBar(context)
         rootLayout.addView(
             libraryNavBar,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.TOP, 0f, 52f, 0f, 0f),
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44f, Gravity.TOP, 0f, 52f, 0f, 0f),
         )
 
         contentContainer = FrameLayout(context)
@@ -569,7 +569,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         }
         libraryNavBar = android.widget.HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
-            addView(row, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT))
+            addView(row, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT.toFloat()))
         }
         updateLibraryChipsStyle()
     }
