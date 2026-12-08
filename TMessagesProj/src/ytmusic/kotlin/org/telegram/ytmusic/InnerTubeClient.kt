@@ -137,6 +137,7 @@ internal object InnerTubeClient {
 
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
+    private val searchSuggestionsCache = ConcurrentHashMap<String, List<YtSearchSuggestion>>()
     private const val LYRICS_NOT_FOUND_SENTINEL = "\u0000"
 
     private val DATE_PATTERNS = listOf(
@@ -157,6 +158,7 @@ internal object InnerTubeClient {
     fun clearCaches() {
         streamCache.clear()
         lyricsCache.clear()
+        searchSuggestionsCache.clear()
         cachedVisitorData = null
         synchronized(homeCacheLock) {
             cachedHomeFeed = null
@@ -372,6 +374,73 @@ internal object InnerTubeClient {
         val tracks = parseSearchTracks(root)
         val nextToken = extractSearchContinuation(root)
         return YtSearchResult(tracks = tracks, continuation = nextToken)
+    }
+
+    fun getCachedSearchSuggestions(input: String): List<YtSearchSuggestion>? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return null
+        return searchSuggestionsCache[trimmed.lowercase(Locale.US)]
+    }
+
+    fun getSearchSuggestions(input: String): List<YtSearchSuggestion> {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val cacheKey = trimmed.lowercase(Locale.US)
+        searchSuggestionsCache[cacheKey]?.let { return it }
+
+        val visitorData = ensureVisitorData()
+        val body = SearchSuggestionsRequestBody(
+            context = buildContext(WEB_REMIX, visitorData),
+            input = trimmed,
+        )
+        val url = "$API_BASE_MUSIC/music/get_search_suggestions".toHttpUrl().newBuilder()
+            .addQueryParameter("prettyPrint", "false")
+            .build()
+            .toString()
+        val responseText = executePost(
+            url = url,
+            client = WEB_REMIX,
+            visitorData = visitorData,
+            jsonBody = json.encodeToString(body),
+        )
+        val root = json.parseToJsonElement(responseText).jsonObject
+        val parsed = parseSearchSuggestions(root)
+        searchSuggestionsCache[cacheKey] = parsed
+        return parsed
+    }
+
+    private fun parseSearchSuggestions(root: JsonObject): List<YtSearchSuggestion> {
+        val contents = root["contents"]?.asArr() ?: return emptyList()
+        val result = ArrayList<YtSearchSuggestion>()
+        for (sectionEl in contents) {
+            val section = sectionEl.asObj()?.get("searchSuggestionsSectionRenderer")?.asObj() ?: continue
+            val items = section["contents"]?.asArr() ?: continue
+            for (itemEl in items) {
+                val obj = itemEl.asObj() ?: continue
+                runCatching {
+                    val suggestionRenderer = obj["searchSuggestionRenderer"]?.asObj()
+                    if (suggestionRenderer != null) {
+                        val text = suggestionRenderer["suggestion"]?.asObj()?.runsText()
+                        if (!text.isNullOrBlank()) {
+                            val query = suggestionRenderer["navigationEndpoint"]?.asObj()
+                                ?.get("searchEndpoint")?.asObj()
+                                ?.str("query")
+                                ?.takeIf { it.isNotBlank() }
+                                ?: text
+                            result.add(YtSearchSuggestion.Query(text = text, query = query))
+                        }
+                        return@runCatching
+                    }
+                    val responsive = obj["musicResponsiveListItemRenderer"]?.asObj()
+                    if (responsive != null) {
+                        parseResponsiveItem(responsive)?.let { parsedItem ->
+                            result.add(YtSearchSuggestion.DirectItem(parsedItem))
+                        }
+                    }
+                }
+            }
+        }
+        return result
     }
 
     fun fetchRadioQueue(videoId: String, maxTracks: Int = 25): List<YtTrack> {
