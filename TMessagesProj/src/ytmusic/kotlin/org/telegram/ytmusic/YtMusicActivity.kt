@@ -263,7 +263,15 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     val total = this@YtMusicActivity.homeLayoutManager.itemCount
                     val lastVisible = this@YtMusicActivity.homeLayoutManager.findLastVisibleItemPosition()
                     if (total > 0 && lastVisible >= total - 3) {
-                        loadMoreHomeFeed()
+                        if (recyclerView.isComputingLayout) {
+                            recyclerView.post {
+                                if (::homeListView.isInitialized && homeListView.isAttachedToWindow && fragmentView != null) {
+                                    loadMoreHomeFeed()
+                                }
+                            }
+                        } else {
+                            loadMoreHomeFeed()
+                        }
                     }
                 }
             })
@@ -314,7 +322,15 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     val total = this@YtMusicActivity.searchLayoutManager.itemCount
                     val lastVisible = this@YtMusicActivity.searchLayoutManager.findLastVisibleItemPosition()
                     if (total > 0 && lastVisible >= total - 3) {
-                        performSearch(currentQuery, reset = false)
+                        if (recyclerView.isComputingLayout) {
+                            recyclerView.post {
+                                if (::searchListView.isInitialized && searchListView.isAttachedToWindow && fragmentView != null) {
+                                    performSearch(currentQuery, reset = false)
+                                }
+                            }
+                        } else {
+                            performSearch(currentQuery, reset = false)
+                        }
                     }
                 }
             })
@@ -777,30 +793,20 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
         }
     }
 
-    private fun postHomeAdapterUpdate(block: () -> Unit) {
-        if (!::homeListView.isInitialized) return
-        homeListView.post {
-            if (::homeListView.isInitialized && homeListView.isAttachedToWindow && fragmentView != null) {
-                block()
-            }
-        }
-    }
-
-    private fun postSearchAdapterUpdate(block: () -> Unit) {
-        if (!::searchListView.isInitialized) return
-        searchListView.post {
-            if (::searchListView.isInitialized && searchListView.isAttachedToWindow && fragmentView != null) {
-                block()
-            }
-        }
-    }
-
     private fun loadMoreHomeFeed() {
         val token = homeContinuationToken ?: return
         if (isLoadingMoreHome || token.isBlank()) return
+        if (::homeListView.isInitialized && homeListView.isComputingLayout) {
+            homeListView.post {
+                if (::homeListView.isInitialized && homeListView.isAttachedToWindow && fragmentView != null) {
+                    loadMoreHomeFeed()
+                }
+            }
+            return
+        }
         homeMoreError = false
         isLoadingMoreHome = true
-        postHomeAdapterUpdate {
+        if (::homeAdapter.isInitialized) {
             homeAdapter.notifyDataSetChanged()
         }
 
@@ -824,8 +830,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 InnerTubeClient.updateHomeFeedCache(ArrayList(homeShelves), homeContinuationToken)
                 isLoadingMoreHome = false
                 homeMoreError = false
-                postHomeAdapterUpdate {
-                    if (insertedCount > 0) {
+                if (::homeAdapter.isInitialized) {
+                    if (insertedCount > 0 && ::homeListView.isInitialized && !homeListView.isComputingLayout) {
                         homeAdapter.notifyItemRemoved(prevSize)
                         homeAdapter.notifyItemRangeInserted(prevSize, insertedCount)
                     } else {
@@ -836,7 +842,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             } catch (e: CancellationException) {
                 if (homeMoreJob === jobRef) {
                     isLoadingMoreHome = false
-                    postHomeAdapterUpdate {
+                    if (::homeAdapter.isInitialized) {
                         homeAdapter.notifyDataSetChanged()
                     }
                 }
@@ -846,7 +852,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 if (homeMoreJob === jobRef) {
                     isLoadingMoreHome = false
                     homeMoreError = true
-                    postHomeAdapterUpdate {
+                    if (::homeAdapter.isInitialized) {
                         homeAdapter.notifyDataSetChanged()
                     }
                 }
@@ -895,9 +901,17 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             renderActiveMode()
         } else {
             if (isLoadingMoreSearch || searchContinuationToken.isNullOrBlank()) return
+            if (::searchListView.isInitialized && searchListView.isComputingLayout) {
+                searchListView.post {
+                    if (::searchListView.isInitialized && searchListView.isAttachedToWindow && fragmentView != null) {
+                        performSearch(query, reset = false)
+                    }
+                }
+                return
+            }
             searchMoreError = false
             isLoadingMoreSearch = true
-            postSearchAdapterUpdate {
+            if (::searchAdapter.isInitialized) {
                 searchAdapter.notifyDataSetChanged()
             }
         }
@@ -936,8 +950,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     searchAdapter.notifyDataSetChanged()
                     renderActiveMode()
                 } else {
-                    postSearchAdapterUpdate {
-                        if (insertedCount > 0) {
+                    if (::searchAdapter.isInitialized) {
+                        if (insertedCount > 0 && ::searchListView.isInitialized && !searchListView.isComputingLayout) {
                             searchAdapter.notifyItemRemoved(prevSize)
                             searchAdapter.notifyItemRangeInserted(prevSize, insertedCount)
                         } else {
@@ -953,10 +967,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 if (searchJob === jobRef) {
                     isLoadingSearch = false
                     isLoadingMoreSearch = false
-                    if (!reset) {
-                        postSearchAdapterUpdate {
-                            searchAdapter.notifyDataSetChanged()
-                        }
+                    if (!reset && ::searchAdapter.isInitialized) {
+                        searchAdapter.notifyDataSetChanged()
                     }
                 }
                 throw e
@@ -970,7 +982,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                         renderActiveMode()
                     } else {
                         searchMoreError = true
-                        postSearchAdapterUpdate {
+                        if (::searchAdapter.isInitialized) {
                             searchAdapter.notifyDataSetChanged()
                         }
                     }

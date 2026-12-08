@@ -215,7 +215,15 @@ internal class YtMusicDetailActivity private constructor(
                     val total = this@YtMusicDetailActivity.layoutManager.itemCount
                     val lastVisible = this@YtMusicDetailActivity.layoutManager.findLastVisibleItemPosition()
                     if (total > 0 && lastVisible >= total - 3) {
-                        loadMorePlaylistTracks()
+                        if (recyclerView.isComputingLayout) {
+                            recyclerView.post {
+                                if (::listView.isInitialized && listView.isAttachedToWindow && fragmentView != null) {
+                                    loadMorePlaylistTracks()
+                                }
+                            }
+                        } else {
+                            loadMorePlaylistTracks()
+                        }
                     }
                 }
             })
@@ -293,15 +301,6 @@ internal class YtMusicDetailActivity private constructor(
         updateListTopMargin()
         if (::adapter.isInitialized) {
             adapter.notifyDataSetChanged()
-        }
-    }
-
-    private fun postAdapterUpdate(block: () -> Unit) {
-        if (!::listView.isInitialized) return
-        listView.post {
-            if (::listView.isInitialized && listView.isAttachedToWindow && fragmentView != null) {
-                block()
-            }
         }
     }
 
@@ -399,9 +398,17 @@ internal class YtMusicDetailActivity private constructor(
     private fun loadMorePlaylistTracks() {
         if (mode != Mode.ALBUM_OR_PLAYLIST || isLoadingMore || continuationToken.isNullOrBlank()) return
         val token = continuationToken ?: return
+        if (::listView.isInitialized && listView.isComputingLayout) {
+            listView.post {
+                if (::listView.isInitialized && listView.isAttachedToWindow && fragmentView != null) {
+                    loadMorePlaylistTracks()
+                }
+            }
+            return
+        }
         moreError = false
         isLoadingMore = true
-        postAdapterUpdate {
+        if (::adapter.isInitialized) {
             adapter.notifyDataSetChanged()
         }
         var jobRef: Job? = null
@@ -426,8 +433,8 @@ internal class YtMusicDetailActivity private constructor(
                 moreError = false
                 rebuildRows(notify = false)
                 val insertedCount = rows.size - prevRowsSize
-                postAdapterUpdate {
-                    if (insertedCount > 0) {
+                if (::adapter.isInitialized) {
+                    if (insertedCount > 0 && ::listView.isInitialized && !listView.isComputingLayout) {
                         if (prevRowsSize > 0) {
                             adapter.notifyItemChanged(prevRowsSize - 1)
                         }
@@ -444,7 +451,7 @@ internal class YtMusicDetailActivity private constructor(
             } catch (e: CancellationException) {
                 if (loadMoreJob === jobRef) {
                     isLoadingMore = false
-                    postAdapterUpdate {
+                    if (::adapter.isInitialized) {
                         adapter.notifyDataSetChanged()
                     }
                 }
@@ -454,7 +461,7 @@ internal class YtMusicDetailActivity private constructor(
                 if (loadMoreJob === jobRef) {
                     isLoadingMore = false
                     moreError = true
-                    postAdapterUpdate {
+                    if (::adapter.isInitialized) {
                         adapter.notifyDataSetChanged()
                     }
                 }
