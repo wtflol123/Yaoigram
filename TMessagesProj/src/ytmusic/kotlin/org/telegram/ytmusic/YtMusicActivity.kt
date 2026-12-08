@@ -132,6 +132,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
     }
 
     override fun createView(context: Context): View {
+        searchFieldFocusWired = false
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setTitle(LocaleController.getString(R.string.YtMusic))
         actionBar.setAllowOverlayTitle(true)
@@ -357,6 +358,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             adapter = SuggestionsAdapter(context).also {
                 this@YtMusicActivity.suggestionsAdapter = it
             }
+            isClickable = true
             visibility = View.GONE
             setOnItemClickListener { _, position ->
                 handleSuggestionClick(position)
@@ -1215,7 +1217,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
             typeface = AndroidUtilities.bold()
         }
         private val clearBtn = TextView(context).apply {
-            text = "Clear"
+            text = LocaleController.getString(R.string.Clear)
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
             typeface = AndroidUtilities.bold()
             setPadding(dp(10f), dp(6f), dp(10f), dp(6f))

@@ -1,5 +1,6 @@
 package org.telegram.ytmusic
 
+import android.util.LruCache
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -137,7 +138,7 @@ internal object InnerTubeClient {
 
     private val streamCache = ConcurrentHashMap<String, ResolvedStream>()
     private val lyricsCache = ConcurrentHashMap<String, String>()
-    private val searchSuggestionsCache = ConcurrentHashMap<String, List<YtSearchSuggestion>>()
+    private val searchSuggestionsCache = LruCache<String, List<YtSearchSuggestion>>(100)
     private const val LYRICS_NOT_FOUND_SENTINEL = "\u0000"
 
     private val DATE_PATTERNS = listOf(
@@ -158,7 +159,7 @@ internal object InnerTubeClient {
     fun clearCaches() {
         streamCache.clear()
         lyricsCache.clear()
-        searchSuggestionsCache.clear()
+        searchSuggestionsCache.evictAll()
         cachedVisitorData = null
         synchronized(homeCacheLock) {
             cachedHomeFeed = null
@@ -379,14 +380,14 @@ internal object InnerTubeClient {
     fun getCachedSearchSuggestions(input: String): List<YtSearchSuggestion>? {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return null
-        return searchSuggestionsCache[trimmed.lowercase(Locale.US)]
+        return searchSuggestionsCache.get(trimmed.lowercase(Locale.US))
     }
 
     fun getSearchSuggestions(input: String): List<YtSearchSuggestion> {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return emptyList()
         val cacheKey = trimmed.lowercase(Locale.US)
-        searchSuggestionsCache[cacheKey]?.let { return it }
+        searchSuggestionsCache.get(cacheKey)?.let { return it }
 
         val visitorData = ensureVisitorData()
         val body = SearchSuggestionsRequestBody(
@@ -405,7 +406,7 @@ internal object InnerTubeClient {
         )
         val root = json.parseToJsonElement(responseText).jsonObject
         val parsed = parseSearchSuggestions(root)
-        searchSuggestionsCache[cacheKey] = parsed
+        searchSuggestionsCache.put(cacheKey, parsed)
         return parsed
     }
 
