@@ -122,7 +122,7 @@ internal enum class YtLibraryTab(val browseId: String) {
     LIKED_SONGS("FEmusic_liked_videos"),
     PLAYLISTS("FEmusic_liked_playlists"),
     ALBUMS("FEmusic_liked_albums"),
-    ARTISTS("FEmusic_library_corpus_track_artists"),
+    ARTISTS("FEmusic_library_corpus_artists"),
     HISTORY("FEmusic_history"),
 }
 

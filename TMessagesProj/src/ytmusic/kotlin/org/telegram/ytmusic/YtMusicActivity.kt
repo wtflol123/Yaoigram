@@ -559,6 +559,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                     if (tab == null) {
                         if (isLibraryTab) {
                             isLibraryTab = false
+                            homeShelves.clear()
+                            if (::homeAdapter.isInitialized) homeAdapter.notifyDataSetChanged()
                             updateLibraryChipsStyle()
                             loadHomeFeed(forceRefresh = false, fromPullRefresh = false)
                         }
@@ -566,6 +568,8 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                         if (!isLibraryTab || activeLibraryTab != tab) {
                             isLibraryTab = true
                             activeLibraryTab = tab
+                            homeShelves.clear()
+                            if (::homeAdapter.isInitialized) homeAdapter.notifyDataSetChanged()
                             updateLibraryChipsStyle()
                             loadHomeFeed(forceRefresh = false, fromPullRefresh = false)
                         }
@@ -827,7 +831,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 homeContinuationToken = cached.continuation
                 homeMoreError = false
                 consecutiveEmptyHomePages = 0
-                homeErrorMessage = if (homeShelves.isEmpty()) LocaleController.getString(R.string.YtMusicLoadError) else null
+                homeErrorMessage = null
                 isLoadingHome = false
                 if (::homeAdapter.isInitialized) {
                     homeAdapter.notifyDataSetChanged()
@@ -865,7 +869,7 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
                 homeShelves.addAll(feed.shelves)
                 homeContinuationToken = feed.continuation
                 isLoadingHome = false
-                homeErrorMessage = if (homeShelves.isEmpty()) LocaleController.getString(R.string.YtMusicLoadError) else null
+                homeErrorMessage = null
                 homePullRefreshLayout.setRefreshing(false)
                 homeAdapter.notifyDataSetChanged()
                 renderActiveMode()
@@ -1156,8 +1160,15 @@ internal class YtMusicActivity : BaseFragment(), NotificationCenter.Notification
 
             progressView.visibility = if (isLoadingHome && homeShelves.isEmpty()) View.VISIBLE else View.GONE
             val showError = !isLoadingHome && homeShelves.isEmpty() && !homeErrorMessage.isNullOrBlank()
-            stateLayout.visibility = if (showError) View.VISIBLE else View.GONE
-            stateTextView.text = homeErrorMessage.orEmpty()
+            val showEmpty = !isLoadingHome && homeShelves.isEmpty() && homeErrorMessage.isNullOrBlank()
+            stateLayout.visibility = if (showError || showEmpty) View.VISIBLE else View.GONE
+            stateTextView.text = if (showError) {
+                homeErrorMessage.orEmpty()
+            } else if (showEmpty) {
+                LocaleController.getString(R.string.YtMusicEmptyLibrary)
+            } else {
+                ""
+            }
             retryButton.visibility = if (showError) View.VISIBLE else View.GONE
         }
         updateContentTopMargin()
