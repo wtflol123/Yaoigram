@@ -3919,11 +3919,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             return;
         }
         if (isOverlayShowing()) {
+            searchItem.setForceHidden(true);
             if (actionBar != null && actionBar.isSearchFieldVisible()) {
                 actionBar.closeSearchField();
             }
             searchItem.setVisibility(View.GONE);
         } else {
+            searchItem.setForceHidden(false);
             searchItem.setVisibility(playlist.size() > 1 ? View.VISIBLE : View.GONE);
         }
     }
