@@ -355,11 +355,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 LayoutParams layoutParams = (LayoutParams) listView.getLayoutParams();
                 layoutParams.topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
 
+                int overlayBottom = dp(179 + (saveToProfileButton != null && saveToProfileButton.getVisibility() == View.VISIBLE ? 52 : 0));
                 if (lyricsView != null) {
                     lyricsView.setTopMargin(ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight);
+                    ((LayoutParams) lyricsView.getLayoutParams()).bottomMargin = overlayBottom;
                 }
                 if (ytVideoContainer != null) {
-                    ((LayoutParams) ytVideoContainer.getLayoutParams()).topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
+                    LayoutParams vlp = (LayoutParams) ytVideoContainer.getLayoutParams();
+                    vlp.topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
+                    vlp.bottomMargin = overlayBottom;
                 }
 
                 layoutParams = (LayoutParams) actionBarShadow.getLayoutParams();
@@ -2673,7 +2677,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             super.notifyDataSetChanged();
             if ((playlist.size() > 1) != listViewIsVisible) {
                 listViewIsVisible = playlist.size() > 1;
-                if (listViewIsVisible) {
+                if (listViewIsVisible && !isOverlayShowing()) {
                     listView.setVisibility(View.VISIBLE);
                     listView.setTranslationY(AndroidUtilities.displaySize.y);
                     listView.animate()
@@ -3905,6 +3909,25 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
     }
 
+    private boolean isOverlayShowing() {
+        return (lyricsView != null && lyricsView.getVisibility() == View.VISIBLE)
+                || (ytVideoContainer != null && ytVideoContainer.getVisibility() == View.VISIBLE);
+    }
+
+    private void updateSearchItemVisibility() {
+        if (searchItem == null) {
+            return;
+        }
+        if (isOverlayShowing()) {
+            if (actionBar != null && actionBar.isSearchFieldVisible()) {
+                actionBar.closeSearchField();
+            }
+            searchItem.setVisibility(View.GONE);
+        } else {
+            searchItem.setVisibility(playlist.size() > 1 ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void toggleYtVideo() {
         MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
         YtMusicHooks.toggleVideo((FrameLayout) containerView, ytVideoTextureView, messageObject);
@@ -3941,9 +3964,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             YtMusicHooks.attachVideoTextureView(null);
             boolean lyricsShowing = lyricsView != null && lyricsView.getVisibility() == View.VISIBLE;
             if (!lyricsShowing) {
-                listView.setVisibility(View.VISIBLE);
+                listView.setVisibility(playlist.size() > 1 ? View.VISIBLE : View.GONE);
             }
         }
+        updateSearchItemVisibility();
     }
 
     private void updateLyricsVisibility(boolean requestAndBind) {
@@ -4002,6 +4026,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
         }
         updateEmptyView();
+        updateSearchItemVisibility();
         containerView.invalidate();
     }
 
