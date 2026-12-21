@@ -1,25 +1,25 @@
-name: Canary build
+name: Yaoigram Canary Build
 
 on:
   push:
     branches:
       - canary
-    paths-ignore:
-      - '**.md'
-      - '.github/**'
-      - '!.github/workflows/canary.yml'
+    paths:
+      - 'TMessagesProj/**'
+      - 'TMessagesProj_AppTests/**'
+      - 'Tools/**'
+      - 'buildSrc/**'
+      - 'gradle/**'
+      - 'sdk_pysrc/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
   workflow_dispatch:
     inputs:
-      push_to_telegram:
-        description: 'Push built APKs to Telegram channel (default: false)'
-        type: boolean
+      upload:
+        description: 'Skip Upload: Set to "y" to skip uploading the build.'
         required: false
-        default: false
-      telegram_caption:
-        description: 'Optional custom Telegram caption (HTML supported)'
-        type: string
-        required: false
-        default: ''
 
 permissions:
   contents: read
@@ -39,7 +39,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
           submodules: recursive
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -49,8 +48,7 @@ jobs:
       - name: Set up Ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          max-size: 4G
-          append-timestamp: true
+          append-timestamp: false
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -71,9 +69,33 @@ jobs:
           python-version: '3.11.9'
       - name: Install Cython (Chaquopy bridge source build)
         run: pip install Cython==3.0.11
-      - name: Configure Android SDK Path
+      - name: Configure local.properties and Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          ALIAS_NAME: ${{ secrets.ALIAS_NAME }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
+          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
         run: |
           echo "sdk.dir=${ANDROID_HOME}" >> local.properties
+          if [ -n "$LOCAL_PROPERTIES" ]; then
+            echo "$LOCAL_PROPERTIES" | tr -d '\r' | base64 -d >> local.properties 2>/dev/null || true
+          fi
+          [ -n "$TELEGRAM_APP_ID" ] && echo "TELEGRAM_APP_ID=${TELEGRAM_APP_ID}" >> local.properties
+          [ -n "$TELEGRAM_APP_HASH" ] && echo "TELEGRAM_APP_HASH=${TELEGRAM_APP_HASH}" >> local.properties
+          [ -n "$KEYSTORE_PASS" ] && echo "KEYSTORE_PASS=${KEYSTORE_PASS}" >> local.properties
+          [ -n "$ALIAS_NAME" ] && echo "ALIAS_NAME=${ALIAS_NAME}" >> local.properties
+          [ -n "$ALIAS_PASS" ] && echo "ALIAS_PASS=${ALIAS_PASS}" >> local.properties
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p TMessagesProj
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > TMessagesProj/release.keystore
+            echo "Keystore decoded to TMessagesProj/release.keystore ($(wc -c < TMessagesProj/release.keystore) bytes)"
+          else
+            echo "::error::KEYSTORE_BASE64 secret is not set!"
+            exit 1
+          fi
       - name: Modify Gradle JVM Args
         run: |
           MEMORY_KB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
@@ -86,56 +108,19 @@ jobs:
           cat gradle.properties
       - name: Canary Build
         env:
-          COMMIT_ID: ${{ github.sha }}
+          COMMIT_ID: ${{ github.event.head_commit.id }}
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
+          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          ALIAS_NAME: ${{ secrets.ALIAS_NAME }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
         run: |
           export BUILD_TIMESTAMP=$(date +%s)
-          echo "::add-matcher::.github/android-errors.json"
-          ./gradlew :TMessagesProj:assembleStaging -PcanaryBranding=true --build-cache
-      - name: Upload Normal APKs
-        uses: actions/upload-artifact@v4
+          ./gradlew TMessagesProj:assembleNormalStaging
+      - uses: actions/upload-artifact@v4
         with:
-          name: normal-canary
+          name: Yaoigram-normal-canary
           path: TMessagesProj/build/outputs/apk/normal/staging/
           if-no-files-found: error
-      - name: Upload Plugin APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: plugin-canary
-          path: TMessagesProj/build/outputs/apk/plugin/staging/
-          if-no-files-found: error
-
-  telegram:
-    name: Push to Telegram
-    needs: [build]
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.push_to_telegram == true) ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[push-tg]'))
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - name: Download APKs
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install upload dependencies
-        run: python -m pip install -r Tools/scripts/requirements.txt
-      - name: Send grouped APKs to Telegram
-        env:
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TG_CHANNEL_CANARY }}
-          BUILD_CHANNEL: Canary
-          COMMIT_ID: ${{ github.sha }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          TELEGRAM_CAPTION: ${{ inputs.telegram_caption }}
-          ARTIFACTS_DIR: artifacts
-        run: python Tools/scripts/upload.py
