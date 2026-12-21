@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="NowPlayingLastFmUsername">Last.fm ユーザー名</string>
+    <string name="NowPlayingLastFmApiKey">Last.fm API キー</string>
+    <string name="NowPlayingLastFmApiKeyInfo">ローカルモードでは、ご自身の **Last.fm API キー** が必要です。</string>
+</resources>
