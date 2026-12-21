@@ -368,4 +368,7 @@
     <string name="SendPremiumEmojisSticker">转为贴纸发送</string>
     <string name="SendPremiumEmojisLocal">模拟高级表情发送</string>
     <string name="LocalPremiumEmojiHint">您没有 **Telegram Premium** 订阅，仅使用**兼容客户端**的用户可以看到此自定义表情。</string>
+
+    <!-- Yaoigram / AI Chat Tools -->
+    <string name="NowPlayingLastFmUsername">Last.fm 用户名</string>
 </resources>

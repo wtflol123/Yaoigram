@@ -375,4 +375,8 @@
     <string name="SendPremiumEmojisSticker">Надсилати як стікер</string>
     <string name="SendPremiumEmojisLocal">Надсилати як локальні емодзі</string>
     <string name="LocalPremiumEmojiHint">У вас немає підписки **Telegram Premium**, тому цей емодзі побачать лише користувачі **сумісних клієнтів**.</string>
+
+    <!-- Yaoigram / AI Chat Tools -->
+    <string name="AppIconNagram">Nagram</string>
+    <string name="NowPlayingLastFmUsername">Ім’я користувача Last.fm</string>
 </resources>

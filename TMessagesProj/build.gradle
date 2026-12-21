@@ -60,10 +60,17 @@ def pwd = null
 Properties properties
 def base64 = System.getenv('LOCAL_PROPERTIES')
 if (base64 != null && !base64.isBlank()) {
-    properties = new Properties()
-    properties.load(new ByteArrayInputStream(Base64.decoder.decode(base64)))
-} else if (project.rootProject.file('local.properties').exists()) {
-    properties = new Properties()
+    try {
+        properties = new Properties()
+        properties.load(new ByteArrayInputStream(Base64.mimeDecoder.decode(base64)))
+    } catch (Exception e) {
+        logger.warn("Failed to decode LOCAL_PROPERTIES: ${e.message}")
+    }
+}
+if (project.rootProject.file('local.properties').exists()) {
+    if (properties == null) {
+        properties = new Properties()
+    }
     properties.load(project.rootProject.file('local.properties').newDataInputStream())
 }
 
@@ -76,6 +83,19 @@ if (properties != null) {
 keystorePwd = keystorePwd ?: System.getenv('KEYSTORE_PASS')
 alias = alias ?: System.getenv('ALIAS_NAME')
 pwd = pwd ?: System.getenv('ALIAS_PASS')
+
+def keystoreBase64 = properties?.getProperty('KEYSTORE_BASE64') ?: System.getenv('KEYSTORE_BASE64')
+def keystoreFile = project.file('release.keystore')
+if ((!keystoreFile.exists() || keystoreFile.length() == 0) && keystoreBase64 != null && !keystoreBase64.isBlank()) {
+    try {
+        keystoreFile.withOutputStream { os ->
+            os.write(Base64.mimeDecoder.decode(keystoreBase64))
+        }
+        println("Generated release.keystore from KEYSTORE_BASE64")
+    } catch (Exception e) {
+        logger.warn("Failed to decode KEYSTORE_BASE64: ${e.message}")
+    }
+}
 
 def nativeTarget = System.getenv('NATIVE_TARGET') ?: ''
 def canaryApks = providers.gradleProperty('canaryApks').map { it.toBoolean() }.getOrElse(false)
@@ -192,7 +212,6 @@ android {
                 ndk.abiFilters.addAll(pluginAbis)
             }
             externalNativeBuild.cmake.arguments '-DENABLE_PLUGINS=ON'
-            externalNativeBuild.cmake.targets 'aliuhook'
             proguardFiles 'proguard-plugin-rules.pro'
         }
     }
@@ -202,13 +221,8 @@ android {
         versionCode verCode
 
         // obtain your own keys at https://core.telegram.org/api/obtaining_api_id
-        def appId = '6'
-        def appHash = 'eb06d4abfb49dc3eeb1aeb98ae0f581e'
-
-        if (properties != null) {
-            appId = properties.getProperty('TELEGRAM_APP_ID') ?: System.getenv('TELEGRAM_APP_ID') ?: appId
-            appHash = properties.getProperty('TELEGRAM_APP_HASH') ?: System.getenv('TELEGRAM_APP_HASH') ?: appHash
-        }
+        def appId = properties?.getProperty('TELEGRAM_APP_ID') ?: System.getenv('TELEGRAM_APP_ID') ?: '6'
+        def appHash = properties?.getProperty('TELEGRAM_APP_HASH') ?: System.getenv('TELEGRAM_APP_HASH') ?: 'eb06d4abfb49dc3eeb1aeb98ae0f581e'
 
         buildConfigField 'String', 'BUILD_VERSION_STRING', '"' + verName + '"'
         buildConfigField 'String', 'OFFICIAL_VERSION', '"' + officialVer + '"'
@@ -224,7 +238,6 @@ android {
 
         externalNativeBuild {
             cmake {
-                targets 'tmessages.49', 'twidget'
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-27', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
                 System.getenv('PATH').split(File.pathSeparator).any { path ->
                     var file = Paths.get("${path}${File.separator}ccache${if (OperatingSystem.current().windows) ".exe" else ""}").toFile()
@@ -540,20 +553,20 @@ tasks.register("generateChaquopyBuildJson", ChaquopyBuildJson) {
 androidComponents {
     onVariants(selector().all()) { variant ->
         boolean isPluginFlavor = variant.name.startsWith('plugin')
+        String flavor = isPluginFlavor ? 'plugin' : 'normal'
         variant.outputs.forEach { output ->
-            String first = "NagramXF-v${verName}(${verCode})"
+            String gramName = 'Yaoigram'
+            String first = "${gramName}-v${verName}(${verCode})"
             if (canaryApks) {
                 output.outputFileName.set("${first}-${isPluginFlavor ? 'full' : 'lite'}.apk".toString())
             } else {
+                def abi = output.filters.find { it.filterType.name() == 'ABI' }?.identifier
                 if (isPluginFlavor) {
-                    def abi = output.filters.find { it.filterType.name() == 'ABI' }?.identifier
                     output.enabled.set(pluginAbis.contains(abi))
                 }
+                String arch = abi ?: 'universal'
                 output.outputFileName.set(
-                    output.outputFileName.get()
-                        .replace('TMessagesProj', first)
-                        .replace('-release', '')
-                        .replace('-staging', '')
+                    String.format('%s-%s-%s-v%s(%s).apk', gramName, flavor, arch, verName, verCode)
                 )
             }
         }

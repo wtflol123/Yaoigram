@@ -53,6 +53,13 @@ public class AiPreferencesActivity extends BasePreferencesActivity {
     private static final int WEB_SEARCH_ENABLED = 12;
     private static final int SEARCH_PROVIDER = 13;
     private static final int SEARCH_KEY = 14;
+    private static final int AUTO_REPLY_CUSTOM_PROMPT = 15;
+    private static final int AUTO_REPLY_TOOLS = 16;
+    private static final int AUTO_REPLY_USER_INSPECTION = 17;
+    private static final int LANGSEARCH_API_KEY = 18;
+    private static final int AUTO_REPLY_QUOTE_REPLY = 19;
+    private static final int AUTO_REPLY_CHATS = 20;
+    private static final int AUTO_REPLY_STICKERS = 21;
 
     private static final int[] SEARCH_PROVIDER_NAMES = {
             R.string.AIChatSearchProviderExa,
@@ -166,6 +173,26 @@ public class AiPreferencesActivity extends BasePreferencesActivity {
         temperature.hideDivider = true;
         items.add(temperature);
         items.add(UItem.asShadow(LocaleController.getString(R.string.AIChatTemperatureInfo)));
+
+        items.add(UItem.asHeader(LocaleController.getString(R.string.AIChatAutoReply)));
+        String promptVal = AiConfig.autoReplyCustomPromptConfig.String();
+        items.add(UItem.asSettingsCell(AUTO_REPLY_CUSTOM_PROMPT, LocaleController.getString(R.string.AIChatAutoReplyCustomPrompt),
+                TextUtils.isEmpty(promptVal) ? LocaleController.getString(R.string.BlockedEmpty) : promptVal));
+        items.add(UItem.asCheck(AUTO_REPLY_TOOLS, LocaleController.getString(R.string.AIChatAutoReplyTools),
+                LocaleController.getString(R.string.AIChatAutoReplyToolsInfo)).setChecked(AiConfig.autoReplyToolsConfig.Bool()));
+        items.add(UItem.asCheck(AUTO_REPLY_USER_INSPECTION, LocaleController.getString(R.string.AIChatAutoReplyUserInspection),
+                LocaleController.getString(R.string.AIChatAutoReplyUserInspectionInfo)).setChecked(AiConfig.autoReplyUserInspectionConfig.Bool()));
+        String langKey = AiConfig.langSearchApiKeyConfig.String();
+        items.add(UItem.asSettingsCell(LANGSEARCH_API_KEY, LocaleController.getString(R.string.AIChatLangSearchApiKey),
+                TextUtils.isEmpty(langKey) ? LocaleController.getString(R.string.BlockedEmpty) : LocaleController.getString(R.string.AIChatSearchApiKeyConfigured)));
+        items.add(UItem.asCheck(AUTO_REPLY_QUOTE_REPLY, LocaleController.getString(R.string.AIChatAutoReplyQuoteReply), null).setChecked(AiConfig.autoReplyQuoteReplyConfig.Bool()));
+        int autoReplyCount = AiConfig.getAutoReplyEnabledDialogs(currentAccount).size();
+        items.add(UItem.asSettingsCell(AUTO_REPLY_CHATS, R.drawable.msg_discuss, LocaleController.getString(R.string.AIChatAutoReplyChats),
+                autoReplyCount > 0 ? String.valueOf(autoReplyCount) : null));
+        UItem stickersItem = UItem.asSettingsCell(AUTO_REPLY_STICKERS, R.drawable.msg_sticker, LocaleController.getString(R.string.AIChatAutoReplyStickers), null);
+        stickersItem.hideDivider = true;
+        items.add(stickersItem);
+        items.add(UItem.asShadow(LocaleController.getString(R.string.AIChatAutoReplyStickersInfo)));
     }
 
     private CharSequence formatTemperature(int value) {
@@ -235,6 +262,31 @@ public class AiPreferencesActivity extends BasePreferencesActivity {
                 return;
             case SEARCH_KEY:
                 editSearchKey();
+                return;
+            case AUTO_REPLY_CUSTOM_PROMPT:
+                editConfigString(LocaleController.getString(R.string.AIChatAutoReplyCustomPrompt),
+                        LocaleController.getString(R.string.AIChatAutoReplyCustomPromptHint),
+                        AiConfig.autoReplyCustomPromptConfig, false);
+                return;
+            case AUTO_REPLY_TOOLS:
+                toggle(AiConfig.autoReplyToolsConfig);
+                return;
+            case AUTO_REPLY_USER_INSPECTION:
+                toggle(AiConfig.autoReplyUserInspectionConfig);
+                return;
+            case LANGSEARCH_API_KEY:
+                editConfigString(LocaleController.getString(R.string.AIChatLangSearchApiKey),
+                        LocaleController.getString(R.string.AIChatLangSearchApiKeyHint),
+                        AiConfig.langSearchApiKeyConfig, true);
+                return;
+            case AUTO_REPLY_QUOTE_REPLY:
+                toggle(AiConfig.autoReplyQuoteReplyConfig);
+                return;
+            case AUTO_REPLY_CHATS:
+                presentFragment(new AiAutoReplyChatsActivity());
+                return;
+            case AUTO_REPLY_STICKERS:
+                presentFragment(new AiStickersActivity());
                 return;
             default:
                 break;
@@ -374,6 +426,50 @@ public class AiPreferencesActivity extends BasePreferencesActivity {
             // Keep the dialog open so a failed write never discards the typed key.
             BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.ErrorOccurred)).show();
         }
+    }
+
+    private void editConfigString(String title, String hint, ConfigItem config, boolean singleLine) {
+        Context context = getParentActivity();
+        if (context == null) return;
+        EditTextBoldCursor input = new EditTextBoldCursor(context);
+        input.setSingleLine(singleLine);
+        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 18);
+        input.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
+        input.setHintTextColor(getThemedColor(Theme.key_dialogTextHint));
+        input.setCursorColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+        input.setCursorSize(AndroidUtilities.dp(20));
+        input.setCursorWidth(1.5f);
+        input.setHandlesColor(getThemedColor(Theme.key_chat_TextSelectionCursor));
+        input.setBackground(null);
+        input.setLineColors(
+                getThemedColor(Theme.key_windowBackgroundWhiteInputField),
+                getThemedColor(Theme.key_windowBackgroundWhiteInputFieldActivated),
+                getThemedColor(Theme.key_text_RedRegular));
+        input.setPadding(0, 0, 0, AndroidUtilities.dp(6));
+        input.setHint(hint);
+        String existing = config.String();
+        if (!TextUtils.isEmpty(existing)) {
+            input.setText(existing);
+            input.setSelection(existing.length());
+        }
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 8, 24, 4));
+        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(title)
+                .setView(content)
+                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                .setPositiveButton(LocaleController.getString(R.string.Done), (d, which) -> {
+                    config.setConfigString(input.getText().toString().trim());
+                    AiConfig.syncFields();
+                    refreshRows();
+                })
+                .create();
+        dialog.setOnShowListener(d -> {
+            input.requestFocus();
+            AndroidUtilities.showKeyboard(input);
+        });
+        showDialog(dialog);
     }
 
     private void toggle(ConfigItem config) {
