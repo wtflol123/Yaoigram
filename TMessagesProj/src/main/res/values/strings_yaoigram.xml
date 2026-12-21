@@ -45,6 +45,12 @@
     <string name="YtMusicVideoWifiRequired">Video playback requires Wi-Fi</string>
     <string name="YtMusicVideoError">Failed to load video, playing audio</string>
     <string name="YtMusicEmptyLibrary">Nothing here yet</string>
+    <string name="YtMusicShare">Share</string>
+    <string name="YtMusicShareAsLink">Send as Link</string>
+    <string name="YtMusicShareAsAudio">Send as Audio</string>
+    <string name="YtMusicDownloadingAudio">Downloading audio…</string>
+    <string name="YtMusicDownloadProgress">Downloading %1$d%% (%2$s / %3$s)</string>
+    <string name="YtMusicSent">Shared to chat</string>
     <string name="NeedChangeNekoSettings">You need to change Yaoi Settings</string>
     <string name="NagramXForkChannel">Yaoigram Channel</string>
     <string name="JoinOfficialChannelMessage">Welcome to Yaoigram! Would you like to join the official channel @Yaoigram_dev to get the latest updates and news?</string>

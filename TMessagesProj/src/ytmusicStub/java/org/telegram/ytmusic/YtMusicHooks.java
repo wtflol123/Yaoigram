@@ -99,6 +99,9 @@ public final class YtMusicHooks {
     public static void showAddToPlaylist(@Nullable BaseFragment fragment, @Nullable MessageObject messageObject) {
     }
 
+    public static void shareTrack(@Nullable BaseFragment fragment, @Nullable MessageObject messageObject) {
+    }
+
     public static void onPlaybackTrackingStart(@Nullable MessageObject messageObject) {
     }
 

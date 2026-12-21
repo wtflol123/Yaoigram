@@ -184,6 +184,14 @@ public final class YtMusicHooks {
         }
     }
 
+    public static void shareTrack(@Nullable BaseFragment fragment, @Nullable MessageObject messageObject) {
+        YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
+        if (track != null) {
+            int account = messageObject != null ? messageObject.currentAccount : UserConfig.selectedAccount;
+            YtMusicShare.showShareMenu(fragment, track, account);
+        }
+    }
+
     public static void onPlaybackTrackingStart(@Nullable MessageObject messageObject) {
         YtTrack track = YtMusicMessageFactory.getTrack(messageObject);
         if (track != null && messageObject != null) {

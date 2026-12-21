@@ -3103,6 +3103,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             o.dismiss();
             onSubItemClick(4);
         });
+        if (YtMusicHooks.isYtMusicMessage(messageObject)) {
+            o.add(R.drawable.msg_share, getString(R.string.YtMusicShare), () -> {
+                o.dismiss();
+                dismiss();
+                YtMusicHooks.shareTrack(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
+            });
+        }
         if (YtMusicHooks.isYtMusicMessage(messageObject) && YtMusicHooks.isLoggedIn(currentAccount)) {
             boolean liked = YtMusicHooks.isTrackLiked(messageObject);
             o.add(liked ? R.drawable.msg_reactions_filled : R.drawable.msg_reactions,

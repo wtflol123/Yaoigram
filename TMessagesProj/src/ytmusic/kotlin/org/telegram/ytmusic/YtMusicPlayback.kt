@@ -171,6 +171,10 @@ internal object YtMusicPlayback {
             val job = startRadio(fragment, scope, track, currentAccount, onPlaybackChanged)
             onRadioJobStarted?.invoke(job)
         }
+        options.add(R.drawable.msg_share, LocaleController.getString(R.string.YtMusicShare)) {
+            options.dismiss()
+            YtMusicShare.showShareMenu(fragment, track, currentAccount)
+        }
         if (YtMusicCredentialStore.hasCredentials(currentAccount)) {
             val liked = InnerTubeClient.isTrackLiked(track.videoId)
             val likeLabel = LocaleController.getString(if (liked) R.string.YtMusicUnlike else R.string.YtMusicLike)
