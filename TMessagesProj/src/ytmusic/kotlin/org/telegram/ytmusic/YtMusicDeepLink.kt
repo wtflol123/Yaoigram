@@ -1,5 +1,6 @@
 package org.telegram.ytmusic
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
@@ -8,12 +9,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.LaunchActivity
 import java.util.Locale
@@ -24,6 +26,7 @@ import java.util.Locale
 internal object YtMusicDeepLink {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var activeJob: Job? = null
 
     @JvmStatic
     fun tryOpenUrl(context: Context?, uri: Uri?): Boolean {
@@ -33,7 +36,7 @@ internal object YtMusicDeepLink {
         val host = uri.host?.lowercase(Locale.US) ?: return false
         if (host != "music.youtube.com" && host != "www.music.youtube.com") return false
 
-        val path = uri.path.orEmpty()
+        val path = uri.path.orEmpty().trimEnd('/')
         val segments = uri.pathSegments.orEmpty()
 
         when {
@@ -47,7 +50,7 @@ internal object YtMusicDeepLink {
                 val listId = uri.getQueryParameter("list")?.trim().orEmpty()
                 if (listId.isEmpty()) return false
                 val browseId = if (listId.startsWith("VL") || listId.startsWith("MPRE")) listId else "VL$listId"
-                val fragment = LaunchActivity.getSafeLastFragment() ?: return false
+                val fragment = resolveHostFragment(context) ?: return false
                 fragment.presentFragment(
                     YtMusicDetailActivity.forAlbumOrPlaylist(
                         browseId = browseId,
@@ -60,30 +63,33 @@ internal object YtMusicDeepLink {
             segments.size >= 2 && segments[0] == "browse" -> {
                 val browseId = segments[1].trim()
                 if (browseId.isEmpty()) return false
-                val fragment = LaunchActivity.getSafeLastFragment() ?: return false
-                val detail = if (browseId.startsWith("UC")) {
-                    YtMusicDetailActivity.forArtist(browseId, LocaleController.getString(R.string.YtMusicArtists))
-                } else {
-                    YtMusicDetailActivity.forAlbumOrPlaylist(
+                val fragment = resolveHostFragment(context) ?: return false
+                val target: BaseFragment = when {
+                    browseId.startsWith("FEmusic") -> YtMusicActivity()
+                    browseId.startsWith("UC") -> YtMusicDetailActivity.forArtist(
+                        browseId,
+                        LocaleController.getString(R.string.YtMusicArtists),
+                    )
+                    else -> YtMusicDetailActivity.forAlbumOrPlaylist(
                         browseId = browseId,
                         title = LocaleController.getString(R.string.YtMusic),
                         isAlbum = browseId.startsWith("MPRE"),
                     )
                 }
-                fragment.presentFragment(detail)
+                fragment.presentFragment(target)
                 return true
             }
             segments.size >= 2 && segments[0] == "channel" -> {
                 val channelId = segments[1].trim()
                 if (channelId.isEmpty()) return false
-                val fragment = LaunchActivity.getSafeLastFragment() ?: return false
+                val fragment = resolveHostFragment(context) ?: return false
                 fragment.presentFragment(
                     YtMusicDetailActivity.forArtist(channelId, LocaleController.getString(R.string.YtMusicArtists)),
                 )
                 return true
             }
-            path.isEmpty() || path == "/" -> {
-                val fragment = LaunchActivity.getSafeLastFragment() ?: return false
+            path.isEmpty() -> {
+                val fragment = resolveHostFragment(context) ?: return false
                 fragment.presentFragment(YtMusicActivity())
                 return true
             }
@@ -91,36 +97,58 @@ internal object YtMusicDeepLink {
         }
     }
 
+    private fun resolveHostFragment(context: Context?): BaseFragment? {
+        LaunchActivity.getSafeLastFragment()?.let { return it }
+        if (context is LaunchActivity) {
+            return context.actionBarLayout?.lastFragment
+        }
+        return null
+    }
+
     private fun playVideoId(context: Context?, videoId: String) {
-        val lastFragment = LaunchActivity.getSafeLastFragment()
-        val uiCtx = lastFragment?.parentActivity ?: context
-        val spinner = uiCtx?.let {
-            AlertDialog(it, AlertDialog.ALERT_TYPE_SPINNER).apply {
-                setCanCancel(true)
+        activeJob?.cancel()
+        val lastFragment = resolveHostFragment(context)
+        val rawCtx = lastFragment?.parentActivity ?: context
+        val activity = (rawCtx as? Activity)?.takeIf { !it.isFinishing && !it.isDestroyed }
+
+        val spinner = activity?.let { act ->
+            AlertDialog(act, AlertDialog.ALERT_TYPE_SPINNER).also { dialog ->
+                dialog.setOnCancelListener { activeJob?.cancel() }
+                dialog.show()
+                dialog.setCanCancel(true)
             }
         }
-        var job: Job? = null
-        spinner?.setOnCancelListener { job?.cancel() }
-        spinner?.show()
+
+        fun dismissSpinnerSafely() {
+            if (spinner != null && activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                try {
+                    if (spinner.isShowing) {
+                        spinner.dismiss()
+                    }
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+        }
 
         val account = UserConfig.selectedAccount
-        job = scope.launch {
+        activeJob = scope.launch {
             try {
-                val tracks = withContext(Dispatchers.IO) {
+                val tracks = runInterruptible(Dispatchers.IO) {
                     InnerTubeClient.fetchRadioQueue(videoId, maxTracks = 25)
                 }
-                spinner?.dismiss()
+                dismissSpinnerSafely()
                 val queue = tracks.ifEmpty {
                     listOf(YtTrack(videoId = videoId, title = "YouTube Music", artist = ""))
                 }
-                YtMusicPlayback.playQueue(queue, 0, account)
+                val startIndex = queue.indexOfFirst { it.videoId == videoId }.takeIf { it >= 0 } ?: 0
+                YtMusicPlayback.playQueue(queue, startIndex, account)
             } catch (e: CancellationException) {
-                spinner?.dismiss()
+                dismissSpinnerSafely()
                 throw e
             } catch (e: Exception) {
                 FileLog.e("YtMusicDeepLink playVideoId failed", e)
-                spinner?.dismiss()
-                val hostFragment = LaunchActivity.getSafeLastFragment() ?: lastFragment
+                dismissSpinnerSafely()
+                val hostFragment = resolveHostFragment(context) ?: lastFragment
                 if (hostFragment != null) {
                     BulletinFactory.of(hostFragment)
                         .createErrorBulletin(LocaleController.getString(R.string.YtMusicStreamError))
