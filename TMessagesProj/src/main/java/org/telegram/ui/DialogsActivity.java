@@ -312,6 +312,7 @@ import tw.nekomimi.nekogram.utils.BrowserUtils;
 import tw.nekomimi.nekogram.settings.NekoSettingsActivity;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import org.telegram.ui.web.WebBrowserSettings;
+import org.telegram.ytmusic.YtMusicHooks;
 import com.radolyn.ayugram.controllers.AyuGhostController;
 import xyz.nextalone.nagram.NaConfig;
 import xyz.nextalone.nagram.helper.DrawerMenuHelper;
@@ -551,6 +552,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean storyHintShown;
     private FragmentFloatingButton floatingButton3;
     private FragmentFloatingButton floatingButtonStories;
+    private FragmentFloatingButton floatingButtonYtMusic;
     private ButtonWithCounterView addChatsToCommunityButton;
     private ChatActivityFadeView communityBottomFadeView;
     private ChatAvatarContainer avatarContainer;
@@ -4901,6 +4903,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         floatingButtonStories.setOnClickListener(v -> openStoriesRecorder());
         contentView.addView(floatingButtonStories, FragmentFloatingButton.createSubButtonLayoutParams());
 
+        if (YtMusicHooks.isEnabled()) {
+            floatingButtonYtMusic = new FragmentFloatingButton(context, resourceProvider, true);
+            floatingButtonYtMusic.setContentDescription(getString(R.string.YtMusic));
+            floatingButtonYtMusic.setImageResource(YtMusicHooks.getDrawerIconRes());
+            floatingButtonYtMusic.setOnClickListener(v -> {
+                BaseFragment ytFragment = YtMusicHooks.createFragment();
+                if (ytFragment != null) {
+                    presentFragment(ytFragment);
+                }
+            });
+            contentView.addView(floatingButtonYtMusic, FragmentFloatingButton.createSubButtonLayoutParams());
+        }
+
         floatingButton3 = new FragmentFloatingButton(context, resourceProvider);
         contentView.addView(floatingButton3, FragmentFloatingButton.createDefaultLayoutParams());
         floatingButton3.setOnClickListener(v -> {
@@ -7323,6 +7338,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         super.onResume();
         updateHomeDrawerAvailability();
         listViewTick();
+        updateFloatingButtonVisibility(false);
+        updateFloatingButtonOffset();
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }
@@ -9209,6 +9226,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (floatingButtonStories != null) {
             floatingButtonStories.setButtonVisible(isVisible && !NaConfig.INSTANCE.getDisableStories().Bool(), animated);
         }
+        if (floatingButtonYtMusic != null) {
+            floatingButtonYtMusic.setButtonVisible(isVisible && !onlySelect && YtMusicHooks.isChatsFabEnabled(), animated);
+        }
 
         FoldersHelper.INSTANCE.updateFoldersOffset(
             filterTabsView,
@@ -9236,6 +9256,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (storyHint != null) {
                 storyHint.setTranslationY(baseTranslationY - dp(52) - floatingButtonsOffset);
             }
+        }
+        if (floatingButtonYtMusic != null) {
+            int offsetDp = NaConfig.INSTANCE.getDisableStories().Bool() ? 52 : 104;
+            floatingButtonYtMusic.setTranslationY(baseTranslationY - dp(offsetDp) - floatingButtonsOffset);
         }
 
         FoldersHelper.INSTANCE.updateFoldersOffset(

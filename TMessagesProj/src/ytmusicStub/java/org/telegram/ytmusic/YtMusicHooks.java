@@ -28,6 +28,10 @@ public final class YtMusicHooks {
         return false;
     }
 
+    public static boolean isChatsFabEnabled() {
+        return false;
+    }
+
     public static boolean isYtMusicMessage(@Nullable MessageObject messageObject) {
         return false;
     }

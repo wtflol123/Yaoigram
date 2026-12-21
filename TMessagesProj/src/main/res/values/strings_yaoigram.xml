@@ -51,6 +51,8 @@
     <string name="YtMusicDownloadingAudio">Downloading audio…</string>
     <string name="YtMusicDownloadProgress">Downloading %1$d%% (%2$s / %3$s)</string>
     <string name="YtMusicSent">Shared to chat</string>
+    <string name="YtMusicShowChatsFab">Show shortcut in Chats</string>
+    <string name="YtMusicShowChatsFabDesc">Show YouTube Music button above the compose button</string>
     <string name="NeedChangeNekoSettings">You need to change Yaoi Settings</string>
     <string name="NagramXForkChannel">Yaoigram Channel</string>
     <string name="JoinOfficialChannelMessage">Welcome to Yaoigram! Would you like to join the official channel @Yaoigram_dev to get the latest updates and news?</string>

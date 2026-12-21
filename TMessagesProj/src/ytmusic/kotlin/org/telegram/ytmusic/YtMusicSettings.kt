@@ -37,6 +37,7 @@ internal object YtMusicSettings {
     private const val KEY_VIDEO_QUALITY = "video_quality"
     private const val KEY_PREFER_VIDEO = "prefer_video"
     private const val KEY_VIDEO_WIFI_ONLY = "video_wifi_only"
+    private const val KEY_SHOW_CHATS_FAB = "show_chats_fab"
 
     private fun prefs(): SharedPreferences =
         ApplicationLoader.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -85,5 +86,11 @@ internal object YtMusicSettings {
 
     fun setVideoWifiOnly(enabled: Boolean) {
         prefs().edit().putBoolean(KEY_VIDEO_WIFI_ONLY, enabled).apply()
+    }
+
+    fun isShowChatsFabEnabled(): Boolean = prefs().getBoolean(KEY_SHOW_CHATS_FAB, true)
+
+    fun setShowChatsFabEnabled(enabled: Boolean) {
+        prefs().edit().putBoolean(KEY_SHOW_CHATS_FAB, enabled).apply()
     }
 }

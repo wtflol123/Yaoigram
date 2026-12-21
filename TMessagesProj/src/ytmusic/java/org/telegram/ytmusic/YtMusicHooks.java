@@ -35,6 +35,10 @@ public final class YtMusicHooks {
         return BuildConfig.ENABLE_YTMUSIC;
     }
 
+    public static boolean isChatsFabEnabled() {
+        return isEnabled() && YtMusicSettings.INSTANCE.isShowChatsFabEnabled();
+    }
+
     public static boolean isYtMusicMessage(@Nullable MessageObject messageObject) {
         return YtMusicMessageFactory.isYtMusicMessage(messageObject);
     }

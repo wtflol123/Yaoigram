@@ -62,6 +62,7 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
     private var preferVideoRow = -1
     private var videoWifiOnlyRow = -1
     private var historyReportingRow = -1
+    private var showChatsFabRow = -1
     private var playbackEndRow = -1
 
     private var dataHeaderRow = -1
@@ -121,6 +122,7 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
         preferVideoRow = addRow()
         videoWifiOnlyRow = addRow()
         historyReportingRow = addRow()
+        showChatsFabRow = addRow()
         playbackEndRow = addRow()
 
         dataHeaderRow = addRow()
@@ -200,6 +202,11 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
             historyReportingRow -> {
                 val next = !YtMusicSettings.isHistoryReportingEnabled()
                 YtMusicSettings.setHistoryReportingEnabled(next)
+                (view as? TextCheckCell)?.setChecked(next)
+            }
+            showChatsFabRow -> {
+                val next = !YtMusicSettings.isShowChatsFabEnabled()
+                YtMusicSettings.setShowChatsFabEnabled(next)
                 (view as? TextCheckCell)?.setChecked(next)
             }
             clearHistoryRow -> {
@@ -403,6 +410,13 @@ internal class YtMusicSettingsActivity : BaseNekoSettingsActivity() {
                             LocaleController.getString(R.string.YtMusicHistoryReporting),
                             LocaleController.getString(R.string.YtMusicHistoryReportingDesc),
                             YtMusicSettings.isHistoryReportingEnabled(),
+                            true,
+                            true,
+                        )
+                        showChatsFabRow -> cell.setTextAndValueAndCheck(
+                            LocaleController.getString(R.string.YtMusicShowChatsFab),
+                            LocaleController.getString(R.string.YtMusicShowChatsFabDesc),
+                            YtMusicSettings.isShowChatsFabEnabled(),
                             true,
                             false,
                         )
