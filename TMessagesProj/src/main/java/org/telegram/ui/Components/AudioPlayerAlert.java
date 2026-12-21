@@ -3109,18 +3109,18 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 dismiss();
                 YtMusicHooks.shareTrack(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
             });
-        }
-        if (YtMusicHooks.isYtMusicMessage(messageObject) && YtMusicHooks.isLoggedIn(currentAccount)) {
-            boolean liked = YtMusicHooks.isTrackLiked(messageObject);
-            o.add(liked ? R.drawable.msg_reactions_filled : R.drawable.msg_reactions,
-                    getString(liked ? R.string.YtMusicUnlike : R.string.YtMusicLike), () -> {
-                o.dismiss();
-                YtMusicHooks.toggleLikeTrack(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
-            });
-            o.add(R.drawable.msg_add, getString(R.string.YtMusicAddToPlaylist), () -> {
-                o.dismiss();
-                YtMusicHooks.showAddToPlaylist(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
-            });
+            if (YtMusicHooks.isLoggedIn(currentAccount)) {
+                boolean liked = YtMusicHooks.isTrackLiked(messageObject);
+                o.add(liked ? R.drawable.msg_reactions_filled : R.drawable.msg_reactions,
+                        getString(liked ? R.string.YtMusicUnlike : R.string.YtMusicLike), () -> {
+                    o.dismiss();
+                    YtMusicHooks.toggleLikeTrack(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
+                });
+                o.add(R.drawable.msg_add, getString(R.string.YtMusicAddToPlaylist), () -> {
+                    o.dismiss();
+                    YtMusicHooks.showAddToPlaylist(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
+                });
+            }
         }
         if (castAvailable) {
             castItem = o.add();
