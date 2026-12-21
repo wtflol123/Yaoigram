@@ -239,7 +239,7 @@ internal object YtMusicShare {
                     SendMessagesHelper.prepareSendingAudioDocuments(
                         accountInstance,
                         list,
-                        caption,
+                        caption ?: "",
                         did.dialogId,
                         null,
                         replyTop,
