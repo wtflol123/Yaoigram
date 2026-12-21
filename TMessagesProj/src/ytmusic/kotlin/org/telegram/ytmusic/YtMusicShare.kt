@@ -34,8 +34,12 @@ import org.telegram.ui.LaunchActivity
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -317,6 +321,27 @@ internal object YtMusicShare {
             activeCall.set(call)
 
             try {
+                val totalKnown = stream.contentLength ?: 0L
+                if (totalKnown > 512L * 1024L) {
+                    val (mimeType, ext) = resolveContainerFormat(stream.mimeType)
+                    val outFile = File(cacheDir, "yt_${track.videoId}_${System.currentTimeMillis()}.$ext")
+                    tempFileRef.getAndSet(outFile)?.delete()
+                    downloadRangedParallel(
+                        streamUrl = stream.url,
+                        userAgent = stream.userAgent,
+                        total = totalKnown,
+                        outFile = outFile,
+                        activeCall = activeCall,
+                        cancelled = cancelled,
+                        onProgress = onProgress,
+                    )
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Download cancelled")
+                    }
+                    val thumb = downloadScaledThumb(track.largeThumbnailUrl ?: track.thumbnailUrl, cancelled)
+                    return DownloadedAudio(outFile, mimeType, ext, thumb)
+                }
+
                 call.execute().use { resp ->
                     if (!resp.isSuccessful) {
                         excluded.add(stream.clientId)
@@ -370,6 +395,105 @@ internal object YtMusicShare {
             }
         }
         throw lastError ?: IOException("Failed to download audio stream")
+    }
+
+    /**
+     * Downloads using 512 KB Range chunks across 3 workers to bypass googlevideo single-stream throttling.
+     */
+    private fun downloadRangedParallel(
+        streamUrl: String,
+        userAgent: String,
+        total: Long,
+        outFile: File,
+        activeCall: AtomicReference<Call?>,
+        cancelled: AtomicBoolean,
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        val chunkSize = 512L * 1024L
+        val chunks = ArrayList<Pair<Long, Long>>()
+        var offset = 0L
+        while (offset < total) {
+            val end = minOf(offset + chunkSize - 1L, total - 1L)
+            chunks.add(offset to end)
+            offset = end + 1L
+        }
+
+        RandomAccessFile(outFile, "rw").use { it.setLength(total) }
+
+        val nextIdx = AtomicLong(0L)
+        val downloadedBytes = AtomicLong(0L)
+        val lastUiUpdate = AtomicLong(0L)
+        val fileLock = Any()
+        val executor = Executors.newFixedThreadPool(3)
+        val futures = ArrayList<Future<*>>(3)
+        val client = YtHttpClient.getClient()
+
+        try {
+            repeat(3) {
+                futures.add(
+                    executor.submit {
+                        val raf = RandomAccessFile(outFile, "rw")
+                        raf.use { file ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                                    throw IOException("Cancelled")
+                                }
+                                val idx = nextIdx.getAndIncrement().toInt()
+                                if (idx >= chunks.size) break
+                                val (start, end) = chunks[idx]
+                                val req = Request.Builder()
+                                    .url(streamUrl)
+                                    .header("User-Agent", userAgent)
+                                    .header("Range", "bytes=$start-$end")
+                                    .get()
+                                    .build()
+                                val call = client.newCall(req)
+                                activeCall.set(call)
+                                call.execute().use { resp ->
+                                    if (!resp.isSuccessful) {
+                                        throw IOException("HTTP ${resp.code} on range $start-$end")
+                                    }
+                                    val body = resp.body ?: throw IOException("Empty range body")
+                                    var writePos = start
+                                    body.byteStream().use { input ->
+                                        while (true) {
+                                            if (cancelled.get() || Thread.currentThread().isInterrupted || call.isCanceled()) {
+                                                throw IOException("Cancelled")
+                                            }
+                                            val read = input.read(buf)
+                                            if (read < 0) break
+                                            synchronized(fileLock) {
+                                                file.seek(writePos)
+                                                file.write(buf, 0, read)
+                                            }
+                                            writePos += read
+                                            val totalDone = downloadedBytes.addAndGet(read.toLong())
+                                            val now = System.currentTimeMillis()
+                                            val prevUi = lastUiUpdate.get()
+                                            if ((now - prevUi >= 100L || totalDone >= total) && lastUiUpdate.compareAndSet(prevUi, now)) {
+                                                onProgress(totalDone, total)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+            for (f in futures) {
+                try {
+                    f.get()
+                } catch (e: Exception) {
+                    val cause = e.cause
+                    if (cause is IOException) throw cause
+                    throw IOException(cause ?: e)
+                }
+            }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     private fun downloadScaledThumb(url: String?, cancelled: AtomicBoolean): TLRPC.PhotoSize? {
