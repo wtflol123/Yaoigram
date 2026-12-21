@@ -6,7 +6,7 @@
     <string name="PlayerNoLyrics">No lyrics</string>
     <string name="NeedChangeNekoSettings">You need to change Yaoi Settings</string>
     <string name="NagramXForkChannel">Yaoigram Channel</string>
-    <string name="JoinOfficialChannelMessage">Welcome to Yaoigram! Would you like to join the official channel @Yaoigram to get the latest updates and news?</string>
+    <string name="JoinOfficialChannelMessage">Welcome to Yaoigram! Would you like to join the official channel @Yaoigram_dev to get the latest updates and news?</string>
     <string name="ResetSettingsAlert">Are you sure you want to reset all Yaoi Settings?</string>
     <string name="AppIconYaoigram">Yaoigram</string>
     <string name="AppIconNagram">Nagram</string>
