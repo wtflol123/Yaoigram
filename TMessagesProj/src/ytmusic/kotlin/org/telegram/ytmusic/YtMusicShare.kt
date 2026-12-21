@@ -9,7 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import okhttp3.Call
 import okhttp3.Request
 import org.telegram.messenger.AccountInstance
@@ -24,6 +24,7 @@ import org.telegram.messenger.MessagesStorage
 import org.telegram.messenger.R
 import org.telegram.messenger.SendMessagesHelper
 import org.telegram.messenger.UserConfig
+import org.telegram.tgnet.TLObject
 import org.telegram.tgnet.TLRPC
 import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
@@ -34,6 +35,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -174,12 +176,15 @@ internal object YtMusicShare {
         progressDialog.setProgress(0)
 
         val activeCall = AtomicReference<Call?>(null)
+        val cancelled = AtomicBoolean(false)
         var job: Job? = null
         progressDialog.setNegativeButton(LocaleController.getString(R.string.Cancel)) { _, _ ->
+            cancelled.set(true)
             activeCall.get()?.cancel()
             job?.cancel()
         }
         progressDialog.setOnCancelListener {
+            cancelled.set(true)
             activeCall.get()?.cancel()
             job?.cancel()
         }
@@ -189,8 +194,8 @@ internal object YtMusicShare {
         job = shareScope.launch {
             val tempFileRef = AtomicReference<File?>(null)
             try {
-                val downloadedAudio = withContext(Dispatchers.IO) {
-                    downloadAudioWithFallback(track, tempFileRef, activeCall) { downloaded, total ->
+                val downloadedAudio = runInterruptible(Dispatchers.IO) {
+                    downloadAudioWithFallback(track, tempFileRef, activeCall, cancelled) { downloaded, total ->
                         val msg = if (total > 0) {
                             val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
                             LocaleController.formatString(
@@ -283,6 +288,7 @@ internal object YtMusicShare {
         track: YtTrack,
         tempFileRef: AtomicReference<File?>,
         activeCall: AtomicReference<Call?>,
+        cancelled: AtomicBoolean,
         onProgress: (Long, Long) -> Unit,
     ): DownloadedAudio {
         val excluded = HashSet<String>()
@@ -291,7 +297,7 @@ internal object YtMusicShare {
         val cacheDir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE)
 
         for (attempt in 0 until 4) {
-            if (Thread.currentThread().isInterrupted) {
+            if (cancelled.get() || Thread.currentThread().isInterrupted) {
                 throw CancellationException("Download cancelled")
             }
             val stream = InnerTubeClient.resolveStream(
@@ -299,7 +305,7 @@ internal object YtMusicShare {
                 forceRefresh = forceRefresh,
                 excludedClientIds = excluded,
             )
-            if (Thread.currentThread().isInterrupted) {
+            if (cancelled.get() || Thread.currentThread().isInterrupted) {
                 throw CancellationException("Download cancelled")
             }
             val request = Request.Builder()
@@ -321,7 +327,7 @@ internal object YtMusicShare {
                     }
                     val (mimeType, ext) = resolveContainerFormat(resp.header("Content-Type") ?: stream.mimeType)
                     val outFile = File(cacheDir, "yt_${track.videoId}_${System.currentTimeMillis()}.$ext")
-                    tempFileRef.set(outFile)
+                    tempFileRef.getAndSet(outFile)?.delete()
 
                     val body = resp.body ?: throw IOException("Empty response body")
                     val total = body.contentLength().let { if (it > 0) it else (stream.contentLength ?: -1L) }
@@ -331,7 +337,7 @@ internal object YtMusicShare {
                         FileOutputStream(outFile).use { output ->
                             val buf = ByteArray(16 * 1024)
                             while (true) {
-                                if (Thread.currentThread().isInterrupted || call.isCanceled()) {
+                                if (cancelled.get() || Thread.currentThread().isInterrupted || call.isCanceled()) {
                                     throw CancellationException("Download cancelled")
                                 }
                                 val read = input.read(buf)
@@ -346,14 +352,15 @@ internal object YtMusicShare {
                             }
                         }
                     }
-                    if (Thread.currentThread().isInterrupted) {
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
                         throw CancellationException("Download cancelled")
                     }
-                    val thumb = downloadScaledThumb(track.largeThumbnailUrl ?: track.thumbnailUrl)
+                    val thumb = downloadScaledThumb(track.largeThumbnailUrl ?: track.thumbnailUrl, cancelled)
                     return DownloadedAudio(outFile, mimeType, ext, thumb)
                 }
             } catch (e: IOException) {
-                if (call.isCanceled() || Thread.currentThread().isInterrupted) {
+                tempFileRef.getAndSet(null)?.delete()
+                if (cancelled.get() || call.isCanceled() || Thread.currentThread().isInterrupted) {
                     throw CancellationException("Download cancelled")
                 }
                 lastError = e
@@ -365,8 +372,8 @@ internal object YtMusicShare {
         throw lastError ?: IOException("Failed to download audio stream")
     }
 
-    private fun downloadScaledThumb(url: String?): TLRPC.PhotoSize? {
-        if (url.isNullOrBlank() || Thread.currentThread().isInterrupted) return null
+    private fun downloadScaledThumb(url: String?, cancelled: AtomicBoolean): TLRPC.PhotoSize? {
+        if (url.isNullOrBlank() || cancelled.get() || Thread.currentThread().isInterrupted) return null
         return try {
             val req = Request.Builder().url(url).get().build()
             YtHttpClient.getClient().newCall(req).execute().use { resp ->
@@ -402,11 +409,11 @@ internal object YtMusicShare {
             duration = track.durationSec.toDouble()
             if (track.title.isNotBlank()) {
                 title = track.title
-                flags = flags or TLRPC.FLAG_0
+                flags = flags or TLObject.FLAG_0
             }
             if (track.artist.isNotBlank()) {
                 performer = track.artist
-                flags = flags or TLRPC.FLAG_1
+                flags = flags or TLObject.FLAG_1
             }
         }
 
@@ -417,7 +424,7 @@ internal object YtMusicShare {
             mime_type = audio.mimeType
             if (audio.thumb != null && !isEncrypted) {
                 thumbs.add(audio.thumb)
-                flags = flags or TLRPC.FLAG_0
+                flags = flags or TLObject.FLAG_0
             }
             attributes.add(audioAttr)
             attributes.add(
