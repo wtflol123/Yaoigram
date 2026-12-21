@@ -12872,6 +12872,20 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean keyboardWasVisible;
+
+    private void putReplyToArgs(Bundle args, MessageObject message) {
+        if (currentChat != null && ChatObject.isChannelAndNotMegaGroup(currentChat) && !ChatObject.isMonoForum(currentChat) && currentChat.broadcast_messages_allowed && currentChat.linked_monoforum_id != 0 &&
+            getMessagesController().getChat(currentChat.linked_monoforum_id) != null && !ChatObject.canManageMonoForum(currentAccount, -currentChat.linked_monoforum_id)) {
+            getMessagesController().putMonoForumLinkedChat(currentChat.id, currentChat.linked_monoforum_id);
+            args.putLong("reply_to_channel_direct", -currentChat.linked_monoforum_id);
+            return;
+        }
+        final long author = DialogObject.getPeerDialogId(message.getFromPeer());
+        if (author != 0 && author != getDialogId() && author != getUserConfig().getClientUserId() && author > 0) {
+            args.putLong("reply_to_author", author);
+        }
+    }
+
     private void openForwardingPreview(int startTab) {
         if (messagePreviewParams == null || forwardingPreviewView != null) {
             return;
@@ -23858,9 +23872,13 @@ public class ChatActivity extends BaseFragment implements
         int loaded_max_id = (Integer) args[12];
         int loaded_mentions_count = chatWasReset ? 0 : (Integer) args[13];
         AyuHistoryPagination.Page<?> ayuHistoryPage = args.length > 15 && args[15] instanceof AyuHistoryPagination.Page<?> page ? page : null;
-        boolean preserveFeedScroll = isFeedSearch() && feedIntegration != null && feedIntegration.consumePreserveScrollLoad(queryLoadIndex);
-        boolean scheduleFeedLoadNext = isFeedSearch() && args.length > 15 && Boolean.TRUE.equals(args[15]);
-        boolean feedLoadFailed = isFeedSearch() && args.length > 16 && Boolean.TRUE.equals(args[16]);
+        final boolean feed = isFeedSearch();
+        boolean preserveFeedScroll = feed && feedIntegration != null && feedIntegration.consumePreserveScrollLoad(queryLoadIndex);
+        boolean scheduleFeedLoadNext = feed && args.length > 15 && Boolean.TRUE.equals(args[15]);
+        boolean feedLoadFailed = feed && args.length > 16 && Boolean.TRUE.equals(args[16]);
+        if (feed && load_type != 1) {
+            endReached[0] = FeedController.getInstance(currentAccount).getStore().isEndReached();
+        }
         if (scheduleFeedLoadNext) {
             AndroidUtilities.cancelRunOnUIThread(loadNextNewerFeedPage);
             AndroidUtilities.runOnUIThread(loadNextNewerFeedPage);
