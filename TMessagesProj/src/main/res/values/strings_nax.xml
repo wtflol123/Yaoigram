@@ -2,9 +2,7 @@
 <resources>
     <string name="NagramX" translatable="false">Nagram X</string>
     <string name="XChannel">Nagram X Channel</string>
-    <string name="NagramXForkChannel">Yaoigram Channel</string>
     <string name="JoinOfficialChannelTitle">Join Official Channel</string>
-    <string name="JoinOfficialChannelMessage">Welcome to Yaoigram! Would you like to join the official channel @Yaoigram to get the latest updates and news?</string>
     <string name="EnableSaveDeletedMessages">Save Deleted Messages</string>
     <string name="OnceVideoMessageNote">This video message will be kept after viewing.</string>
     <string name="OncePhotoMessageNote">This photo message will be kept after viewing.</string>
@@ -170,7 +168,6 @@
     <string name="Other">Other</string>
     <string name="RestartApp">Restart App</string>
     <string name="ResetSettings">Reset Settings</string>
-    <string name="ResetSettingsAlert">Are you sure you want to reset all Yaoi Settings?</string>
     <string name="DontAutoPlayNextVoice">Don\'t Auto Play Next Voice Message</string>
     <string name="SaveToChatSubfolder">Save Attachments by Chat Name</string>
     <string name="MessageColoredBackground">Colorful Message Backgrounds</string>

@@ -449,8 +449,4 @@
     <string name="SendPremiumEmojisLocal">ローカル絵文字として送信</string>
     <string name="LocalPremiumEmojiHint">**Telegram Premium** に加入していないため、**対応クライアント**のユーザーのみがこの絵文字を見ることができます。</string>
 
-    <!-- Yaoigram / AI Chat Tools -->
-    <string name="NowPlayingLastFmUsername">Last.fm ユーザー名</string>
-    <string name="NowPlayingLastFmApiKey">Last.fm API キー</string>
-    <string name="NowPlayingLastFmApiKeyInfo">ローカルモードでは、ご自身の **Last.fm API キー** が必要です。</string>
 </resources>

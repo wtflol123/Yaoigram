@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="AppName">Yaoigram</string>
     <string name="AppNameBeta">Telegram Beta</string>
     <string name="LanguageName">English</string>
     <string name="English">English</string>
@@ -12179,7 +12178,4 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
-    <string name="ShowLyricsInPlayerBar">Show lyrics in player bar</string>
-    <string name="PlayerLyrics">Lyrics</string>
-    <string name="PlayerNoLyrics">No lyrics</string>
 </resources>

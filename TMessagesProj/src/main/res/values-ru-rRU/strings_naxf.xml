@@ -448,8 +448,4 @@
     <string name="SendPremiumEmojisLocal">Отправлять как локальные эмодзи</string>
     <string name="LocalPremiumEmojiHint">У вас нет подписки **Telegram Premium**, поэтому этот эмодзи увидят только пользователи **совместимых клиентов**.</string>
 
-    <!-- Yaoigram / AI Chat Tools -->
-    <string name="NowPlayingLastFmUsername">Имя пользователя Last.fm</string>
-    <string name="NowPlayingLastFmApiKey">API-ключ Last.fm</string>
-    <string name="NowPlayingLastFmApiKeyInfo">Для локального режима нужен ваш собственный **API-ключ Last.fm**.</string>
 </resources>
