@@ -2700,6 +2700,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     }
                 } else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
                     Uri data = intent.getData();
+                    if (data != null && YtMusicHooks.isEnabled() && YtMusicHooks.tryOpenUrl(this, data)) {
+                        return true;
+                    }
 
                     final LinkManager linkManager = new LinkManager(this, intentAccount[0], progress, openedTelegram);
                     if (linkManager.handle(data)) {

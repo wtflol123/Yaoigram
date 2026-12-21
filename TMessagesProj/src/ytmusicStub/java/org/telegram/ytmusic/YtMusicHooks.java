@@ -1,5 +1,6 @@
 package org.telegram.ytmusic;
 
+import android.content.Context;
 import android.net.Uri;
 import android.view.TextureView;
 import android.widget.FrameLayout;
@@ -174,5 +175,9 @@ public final class YtMusicHooks {
     @DrawableRes
     public static int getDrawerIconRes() {
         return 0;
+    }
+
+    public static boolean tryOpenUrl(@Nullable Context context, @Nullable Uri uri) {
+        return false;
     }
 }
