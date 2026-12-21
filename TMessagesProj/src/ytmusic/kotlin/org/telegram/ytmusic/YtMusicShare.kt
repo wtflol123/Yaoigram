@@ -36,6 +36,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
@@ -179,19 +180,18 @@ internal object YtMusicShare {
         progressDialog.setMessage(LocaleController.getString(R.string.YtMusicDownloadingAudio))
         progressDialog.setProgress(0)
 
-        val activeCall = AtomicReference<Call?>(null)
+        val inFlightCalls = ConcurrentHashMap.newKeySet<Call>()
         val cancelled = AtomicBoolean(false)
         var job: Job? = null
-        progressDialog.setNegativeButton(LocaleController.getString(R.string.Cancel)) { _, _ ->
+        val cancelAll = {
             cancelled.set(true)
-            activeCall.get()?.cancel()
+            for (c in inFlightCalls) {
+                c.cancel()
+            }
             job?.cancel()
         }
-        progressDialog.setOnCancelListener {
-            cancelled.set(true)
-            activeCall.get()?.cancel()
-            job?.cancel()
-        }
+        progressDialog.setNegativeButton(LocaleController.getString(R.string.Cancel)) { _, _ -> cancelAll() }
+        progressDialog.setOnCancelListener { cancelAll() }
         progressDialog.show()
         progressDialog.setCanCancel(true)
 
@@ -199,7 +199,7 @@ internal object YtMusicShare {
             val tempFileRef = AtomicReference<File?>(null)
             try {
                 val downloadedAudio = runInterruptible(Dispatchers.IO) {
-                    downloadAudioWithFallback(track, tempFileRef, activeCall, cancelled) { downloaded, total ->
+                    downloadAudioWithFallback(track, tempFileRef, inFlightCalls, cancelled) { downloaded, total ->
                         val msg = if (total > 0) {
                             val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
                             LocaleController.formatString(
@@ -291,7 +291,7 @@ internal object YtMusicShare {
     private fun downloadAudioWithFallback(
         track: YtTrack,
         tempFileRef: AtomicReference<File?>,
-        activeCall: AtomicReference<Call?>,
+        inFlightCalls: MutableSet<Call>,
         cancelled: AtomicBoolean,
         onProgress: (Long, Long) -> Unit,
     ): DownloadedAudio {
@@ -312,14 +312,8 @@ internal object YtMusicShare {
             if (cancelled.get() || Thread.currentThread().isInterrupted) {
                 throw CancellationException("Download cancelled")
             }
-            val request = Request.Builder()
-                .url(stream.url)
-                .header("User-Agent", stream.userAgent)
-                .get()
-                .build()
-            val call = YtHttpClient.getClient().newCall(request)
-            activeCall.set(call)
 
+            var singleCall: Call? = null
             try {
                 val totalKnown = stream.contentLength ?: 0L
                 if (totalKnown > 512L * 1024L) {
@@ -331,7 +325,7 @@ internal object YtMusicShare {
                         userAgent = stream.userAgent,
                         total = totalKnown,
                         outFile = outFile,
-                        activeCall = activeCall,
+                        inFlightCalls = inFlightCalls,
                         cancelled = cancelled,
                         onProgress = onProgress,
                     )
@@ -342,7 +336,17 @@ internal object YtMusicShare {
                     return DownloadedAudio(outFile, mimeType, ext, thumb)
                 }
 
-                call.execute().use { resp ->
+                val request = Request.Builder()
+                    .url(stream.url)
+                    .header("User-Agent", stream.userAgent)
+                    .get()
+                    .build()
+                val call = YtHttpClient.getClient().newCall(request)
+                singleCall = call
+                inFlightCalls.add(call)
+
+                try {
+                    call.execute().use { resp ->
                     if (!resp.isSuccessful) {
                         excluded.add(stream.clientId)
                         InnerTubeClient.invalidateStream(track.videoId)
@@ -382,10 +386,13 @@ internal object YtMusicShare {
                     }
                     val thumb = downloadScaledThumb(track.largeThumbnailUrl ?: track.thumbnailUrl, cancelled)
                     return DownloadedAudio(outFile, mimeType, ext, thumb)
+                    }
+                } finally {
+                    inFlightCalls.remove(call)
                 }
             } catch (e: IOException) {
                 tempFileRef.getAndSet(null)?.delete()
-                if (cancelled.get() || call.isCanceled() || Thread.currentThread().isInterrupted) {
+                if (cancelled.get() || singleCall?.isCanceled() == true || Thread.currentThread().isInterrupted) {
                     throw CancellationException("Download cancelled")
                 }
                 lastError = e
@@ -405,7 +412,7 @@ internal object YtMusicShare {
         userAgent: String,
         total: Long,
         outFile: File,
-        activeCall: AtomicReference<Call?>,
+        inFlightCalls: MutableSet<Call>,
         cancelled: AtomicBoolean,
         onProgress: (Long, Long) -> Unit,
     ) {
@@ -423,7 +430,7 @@ internal object YtMusicShare {
         val nextIdx = AtomicLong(0L)
         val downloadedBytes = AtomicLong(0L)
         val lastUiUpdate = AtomicLong(0L)
-        val fileLock = Any()
+        val failed = AtomicBoolean(false)
         val executor = Executors.newFixedThreadPool(3)
         val futures = ArrayList<Future<*>>(3)
         val client = YtHttpClient.getClient()
@@ -436,7 +443,7 @@ internal object YtMusicShare {
                         raf.use { file ->
                             val buf = ByteArray(16 * 1024)
                             while (true) {
-                                if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                                if (cancelled.get() || failed.get() || Thread.currentThread().isInterrupted) {
                                     throw IOException("Cancelled")
                                 }
                                 val idx = nextIdx.getAndIncrement().toInt()
@@ -449,33 +456,48 @@ internal object YtMusicShare {
                                     .get()
                                     .build()
                                 val call = client.newCall(req)
-                                activeCall.set(call)
-                                call.execute().use { resp ->
-                                    if (!resp.isSuccessful) {
-                                        throw IOException("HTTP ${resp.code} on range $start-$end")
+                                inFlightCalls.add(call)
+                                try {
+                                    if (cancelled.get() || failed.get()) {
+                                        call.cancel()
+                                        throw IOException("Cancelled")
                                     }
-                                    val body = resp.body ?: throw IOException("Empty range body")
-                                    var writePos = start
-                                    body.byteStream().use { input ->
-                                        while (true) {
-                                            if (cancelled.get() || Thread.currentThread().isInterrupted || call.isCanceled()) {
-                                                throw IOException("Cancelled")
-                                            }
-                                            val read = input.read(buf)
-                                            if (read < 0) break
-                                            synchronized(fileLock) {
+                                    call.execute().use { resp ->
+                                        if (resp.code != 206) {
+                                            throw IOException("Expected HTTP 206, got ${resp.code} on range $start-$end")
+                                        }
+                                        val body = resp.body ?: throw IOException("Empty range body")
+                                        var writePos = start
+                                        body.byteStream().use { input ->
+                                            while (true) {
+                                                if (cancelled.get() || failed.get() || Thread.currentThread().isInterrupted || call.isCanceled()) {
+                                                    throw IOException("Cancelled")
+                                                }
+                                                val read = input.read(buf)
+                                                if (read < 0) break
                                                 file.seek(writePos)
                                                 file.write(buf, 0, read)
-                                            }
-                                            writePos += read
-                                            val totalDone = downloadedBytes.addAndGet(read.toLong())
-                                            val now = System.currentTimeMillis()
-                                            val prevUi = lastUiUpdate.get()
-                                            if ((now - prevUi >= 100L || totalDone >= total) && lastUiUpdate.compareAndSet(prevUi, now)) {
-                                                onProgress(totalDone, total)
+                                                writePos += read
+                                                val totalDone = downloadedBytes.addAndGet(read.toLong())
+                                                val now = System.currentTimeMillis()
+                                                val prevUi = lastUiUpdate.get()
+                                                if ((now - prevUi >= 100L || totalDone >= total) && lastUiUpdate.compareAndSet(prevUi, now)) {
+                                                    onProgress(totalDone, total)
+                                                }
                                             }
                                         }
+                                        if (writePos != end + 1L) {
+                                            throw IOException("Truncated chunk: expected ${end + 1L - start} bytes, got ${writePos - start}")
+                                        }
                                     }
+                                } catch (t: Throwable) {
+                                    failed.set(true)
+                                    for (c in inFlightCalls) {
+                                        c.cancel()
+                                    }
+                                    throw t
+                                } finally {
+                                    inFlightCalls.remove(call)
                                 }
                             }
                         }
@@ -492,6 +514,9 @@ internal object YtMusicShare {
                 }
             }
         } finally {
+            for (c in inFlightCalls) {
+                c.cancel()
+            }
             executor.shutdownNow()
         }
     }
