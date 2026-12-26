@@ -52,6 +52,7 @@ import org.telegram.ui.ActionBar.BottomSheetTabs;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.BubbleActivity;
 import org.telegram.ui.LaunchActivity;
+import org.telegram.ytmusic.YtMusicHooks;
 
 import java.lang.ref.WeakReference;
 import java.net.IDN;
@@ -378,6 +379,8 @@ public class Browser {
         if (browserPackage != null) {
             tryTelegraph = false;
             _allowCustom = false;
+        } else if (YtMusicHooks.isEnabled() && YtMusicHooks.tryOpenUrl(context, uri)) {
+            return;
         }
         final boolean allowCustom = _allowCustom;
         if (tryTelegraph) {

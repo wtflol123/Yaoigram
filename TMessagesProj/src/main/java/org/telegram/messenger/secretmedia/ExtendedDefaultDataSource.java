@@ -28,7 +28,9 @@ import androidx.media3.datasource.FileDataSource;
 import androidx.media3.datasource.RawResourceDataSource;
 import androidx.media3.datasource.TransferListener;
 
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.FileStreamLoadOperation;
+import org.telegram.ytmusic.YtMusicHooks;
 
 import java.io.File;
 import java.io.IOException;
@@ -187,6 +189,11 @@ public final class ExtendedDefaultDataSource implements DataSource {
             }
         } else if ("tg".equals(scheme)) {
             dataSource = getStreamDataSource();
+        } else if ("ytmusic".equals(scheme) && BuildConfig.ENABLE_YTMUSIC) {
+            dataSource = YtMusicHooks.createStreamDataSource(transferListeners);
+            if (dataSource == null) {
+                throw new IOException("YT Music stream source unavailable");
+            }
         } else if (SCHEME_ASSET.equals(scheme)) {
             dataSource = getAssetDataSource();
         } else if (SCHEME_CONTENT.equals(scheme)) {

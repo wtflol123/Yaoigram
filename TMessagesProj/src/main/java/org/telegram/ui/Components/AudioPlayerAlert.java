@@ -9,6 +9,8 @@
 package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+
+import org.telegram.ytmusic.YtMusicHooks;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
@@ -154,6 +156,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     private TextView emptyTitleTextView;
     private TextView emptySubtitleTextView;
     private AudioPlayerLyricsView lyricsView;
+    private FrameLayout ytVideoContainer;
+    private org.telegram.ui.AspectRatioFrameLayout ytVideoAspectLayout;
+    private android.view.TextureView ytVideoTextureView;
+    private ActionBarMenuItem ytVideoMenuItem;
+    private android.content.BroadcastReceiver ytScreenOffReceiver;
 
     private FrameLayout playerLayout;
     private ButtonWithCounterView saveToProfileButton;
@@ -348,8 +355,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 LayoutParams layoutParams = (LayoutParams) listView.getLayoutParams();
                 layoutParams.topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
 
+                int overlayBottom = dp(179 + (saveToProfileButton != null && saveToProfileButton.getVisibility() == View.VISIBLE ? 52 : 0));
                 if (lyricsView != null) {
                     lyricsView.setTopMargin(ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight);
+                    ((LayoutParams) lyricsView.getLayoutParams()).bottomMargin = overlayBottom;
+                }
+                if (ytVideoContainer != null) {
+                    LayoutParams vlp = (LayoutParams) ytVideoContainer.getLayoutParams();
+                    vlp.topMargin = ActionBar.getCurrentActionBarHeight() + AndroidUtilities.statusBarHeight;
+                    vlp.bottomMargin = overlayBottom;
                 }
 
                 layoutParams = (LayoutParams) actionBarShadow.getLayoutParams();
@@ -502,12 +516,50 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                         return playerLayout.getHeight();
                     }
                 });
+                YtMusicHooks.setVideoUiListener(AudioPlayerAlert.this::updateYtVideoUi);
+                if (ytScreenOffReceiver == null) {
+                    ytScreenOffReceiver = new android.content.BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context c, android.content.Intent intent) {
+                            if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                                YtMusicHooks.switchToAudio(MediaController.getInstance().getPlayingMessageObject());
+                            }
+                        }
+                    };
+                    try {
+                        androidx.core.content.ContextCompat.registerReceiver(
+                                getContext(),
+                                ytScreenOffReceiver,
+                                new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+                                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                        );
+                    } catch (Exception ignore) {
+                    }
+                }
+                updateYtVideoUi();
             }
 
             @Override
             protected void onDetachedFromWindow() {
                 super.onDetachedFromWindow();
                 Bulletin.removeDelegate(this);
+                YtMusicHooks.setVideoUiListener(null);
+                if (ytScreenOffReceiver != null) {
+                    try {
+                        getContext().unregisterReceiver(ytScreenOffReceiver);
+                    } catch (Exception ignore) {
+                    }
+                    ytScreenOffReceiver = null;
+                }
+                YtMusicHooks.switchToAudio(MediaController.getInstance().getPlayingMessageObject());
+            }
+
+            @Override
+            protected void onWindowVisibilityChanged(int visibility) {
+                super.onWindowVisibilityChanged(visibility);
+                if (visibility != View.VISIBLE) {
+                    YtMusicHooks.switchToAudio(MediaController.getInstance().getPlayingMessageObject());
+                }
             }
         };
         containerView.setWillNotDraw(false);
@@ -544,11 +596,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             public void onItemClick(int id) {
                 if (id == -1) {
                     dismiss();
+                } else if (id == 99) {
+                    toggleYtVideo();
                 } else {
                     onSubItemClick(id);
                 }
             }
         });
+        ytVideoMenuItem = menu.addItem(99, R.drawable.msg_video);
+        ytVideoMenuItem.setVisibility(View.GONE);
+        ytVideoMenuItem.setContentDescription(getString(R.string.YtMusicVideo));
 
         actionBarShadow = new View(context);
         actionBarShadow.setAlpha(0.0f);
@@ -1311,6 +1368,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         ThemeBind.listGlowColor(listView, Theme.key_dialogScrollGlow, resourcesProvider);
         lyricsView = new AudioPlayerLyricsView(context, currentAccount, resourcesProvider);
         containerView.addView(lyricsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 179 + (!isMyList() && !noforwards ? 52 : 0)));
+        ytVideoContainer = new FrameLayout(context);
+        ytVideoContainer.setBackgroundColor(Color.BLACK);
+        ytVideoContainer.setVisibility(View.GONE);
+        ytVideoAspectLayout = new org.telegram.ui.AspectRatioFrameLayout(context);
+        ytVideoAspectLayout.setAspectRatio(16f / 9f, 0);
+        ytVideoTextureView = new android.view.TextureView(context);
+        ytVideoAspectLayout.addView(ytVideoTextureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        ytVideoContainer.addView(ytVideoAspectLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        containerView.addView(ytVideoContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 179 + (!isMyList() && !noforwards ? 52 : 0)));
         listView.setOnItemClickListener((view, position) -> {
             if (view instanceof AudioPlayerCell) {
                 ((AudioPlayerCell) view).didPressedButton();
@@ -1475,6 +1541,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             } else {
                 actionBar.setTitle(formatString(R.string.ProfilePlaylistTitle, DialogObject.getShortName(savedMusicList.dialogId)));
             }
+        } else if (YtMusicHooks.isYtMusicMessage(messageObject)) {
+            actionBar.setTitle(LocaleController.getString(R.string.YtMusic));
         } else if (messageObject != null && !MediaController.getInstance().currentPlaylistIsGlobalSearch()) {
             long did = messageObject.getDialogId();
             if (DialogObject.isEncryptedDialog(did)) {
@@ -2123,6 +2191,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             } else {
                 actionBarAnimation.playTogether(
                     ObjectAnimator.ofFloat(actionBar, View.ALPHA, show ? 1.0f : 0.0f),
+                    ObjectAnimator.ofFloat(actionBarBackground, View.ALPHA, show ? 1.0f : 0.0f),
                     ObjectAnimator.ofFloat(actionBarShadow, View.ALPHA, show ? 1.0f : 0.0f)
                 );
             }
@@ -2203,6 +2272,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
     @Override
     public void dismiss() {
+        if (!isProfilePlaylist && actionBar != null && actionBar.getAlpha() > 0f) {
+            actionBar.animate().alpha(0f).setDuration(120).start();
+        }
         super.dismiss();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidReset);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
@@ -2365,6 +2437,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     }
 
     private void checkIfMusicDownloaded(MessageObject messageObject) {
+        if (YtMusicHooks.isYtMusicMessage(messageObject)) {
+            DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
+            progressView.setVisibility(View.INVISIBLE);
+            seekBarView.setVisibility(View.VISIBLE);
+            playButton.setEnabled(true);
+            return;
+        }
         File cacheFile = null;
         if (messageObject.messageOwner.attachPath != null && messageObject.messageOwner.attachPath.length() > 0) {
             cacheFile = new File(messageObject.messageOwner.attachPath);
@@ -2411,6 +2490,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             final long dialogId = messageObject.getDialogId();
             final long docId = messageObject.getDocument() != null ? messageObject.getDocument().id : 0L;
             final boolean noforwards = (
+                YtMusicHooks.isYtMusicMessage(messageObject) ||
                 dialogId < 0 && MessagesController.getInstance(currentAccount).isPeerNoForwards(dialogId) ||
                 MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) ||
                 messageObject.messageOwner.noforwards
@@ -2480,6 +2560,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 lyricsView.onTrackChanged(messageObject, sameMessageObject);
             }
             updateLyricsVisibility(false);
+            updateYtVideoUi();
+            if (!sameMessageObject) {
+                YtMusicHooks.maybeAutoStartVideo((FrameLayout) containerView, ytVideoTextureView, messageObject);
+            }
         }
     }
 
@@ -2598,7 +2682,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             super.notifyDataSetChanged();
             if ((playlist.size() > 1) != listViewIsVisible) {
                 listViewIsVisible = playlist.size() > 1;
-                if (listViewIsVisible) {
+                if (listViewIsVisible && !isOverlayShowing()) {
                     listView.setVisibility(View.VISIBLE);
                     listView.setTranslationY(AndroidUtilities.displaySize.y);
                     listView.animate()
@@ -3015,10 +3099,29 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             o.dismiss();
             onSubItemClick(2);
         });
-        o.addIf(messageObject.getId() > 0, R.drawable.msg_message, getString(R.string.ShowInChat), () -> {
+        o.addIf(messageObject.getId() > 0 && !YtMusicHooks.isYtMusicMessage(messageObject), R.drawable.msg_message, getString(R.string.ShowInChat), () -> {
             o.dismiss();
             onSubItemClick(4);
         });
+        if (YtMusicHooks.isYtMusicMessage(messageObject)) {
+            o.add(R.drawable.msg_share, getString(R.string.YtMusicShare), () -> {
+                o.dismiss();
+                dismiss();
+                YtMusicHooks.shareTrack(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
+            });
+            if (YtMusicHooks.isLoggedIn(currentAccount)) {
+                boolean liked = YtMusicHooks.isTrackLiked(messageObject);
+                o.add(liked ? R.drawable.msg_reactions_filled : R.drawable.msg_reactions,
+                        getString(liked ? R.string.YtMusicUnlike : R.string.YtMusicLike), () -> {
+                    o.dismiss();
+                    YtMusicHooks.toggleLikeTrack(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
+                });
+                o.add(R.drawable.msg_add, getString(R.string.YtMusicAddToPlaylist), () -> {
+                    o.dismiss();
+                    YtMusicHooks.showAddToPlaylist(parentActivity != null ? parentActivity.getActionBarLayout().getLastFragment() : null, messageObject);
+                });
+            }
+        }
         if (castAvailable) {
             castItem = o.add();
             castItem.setTextAndIcon(getString(R.string.VideoPlayerChromecast), R.drawable.menu_video_chromecast);
@@ -3032,6 +3135,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
         if (lyricsView != null) {
             lyricsView.addMenuOption(o, () -> updateLyricsVisibility(true));
+        }
+        if (YtMusicHooks.canToggleVideo(messageObject)) {
+            boolean active = YtMusicHooks.isVideoModeActive();
+            o.add(R.drawable.msg_video, getString(active ? R.string.YtMusicAudio : R.string.YtMusicVideo), () -> {
+                o.dismiss();
+                toggleYtVideo();
+            });
         }
         o.addIf(isMyList(), R.drawable.msg_delete, getString(R.string.ProfilePlaylistRemoveFromProfile), true, () -> {
             o.dismiss();
@@ -3116,7 +3226,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 o.dismiss();
                 share(messageObject);
             });
-            o.addIf(messageObject.getId() > 0, R.drawable.msg_view_file, getString(R.string.ShowInChat), () -> {
+            o.addIf(messageObject.getId() > 0 && !YtMusicHooks.isYtMusicMessage(messageObject), R.drawable.msg_view_file, getString(R.string.ShowInChat), () -> {
                 if (UserConfig.selectedAccount != currentAccount) {
                     parentActivity.switchToAccount(currentAccount, true);
                 }
@@ -3811,6 +3921,69 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
     }
 
+    private boolean isOverlayShowing() {
+        return (lyricsView != null && lyricsView.getVisibility() == View.VISIBLE)
+                || (ytVideoContainer != null && ytVideoContainer.getVisibility() == View.VISIBLE);
+    }
+
+    private void updateSearchItemVisibility() {
+        if (searchItem == null) {
+            return;
+        }
+        if (isOverlayShowing()) {
+            searchItem.setForceHidden(true);
+            if (actionBar != null && actionBar.isSearchFieldVisible()) {
+                actionBar.closeSearchField();
+            }
+            searchItem.setVisibility(View.GONE);
+        } else {
+            searchItem.setForceHidden(false);
+            searchItem.setVisibility(playlist.size() > 1 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void toggleYtVideo() {
+        MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
+        YtMusicHooks.toggleVideo((FrameLayout) containerView, ytVideoTextureView, messageObject);
+    }
+
+    private void updateYtVideoUi() {
+        MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
+        boolean canVideo = YtMusicHooks.canToggleVideo(messageObject);
+        if (ytVideoMenuItem != null) {
+            ytVideoMenuItem.setVisibility(canVideo ? View.VISIBLE : View.GONE);
+        }
+        boolean show = canVideo && YtMusicHooks.isVideoModeActive();
+        if (ytVideoContainer != null) {
+            ytVideoContainer.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+        if (show) {
+            if (ytVideoAspectLayout != null) {
+                ytVideoAspectLayout.setAspectRatio(YtMusicHooks.getVideoAspectRatio(), YtMusicHooks.getVideoRotation());
+            }
+            YtMusicHooks.attachVideoTextureView(ytVideoTextureView);
+            listView.setVisibility(View.GONE);
+            if (actionBar != null) {
+                actionBar.setVisibility(View.VISIBLE);
+                actionBar.setAlpha(1.0f);
+                actionBar.setTranslationY(0);
+            }
+            if (actionBarBackground != null) {
+                actionBarBackground.setAlpha(1.0f);
+            }
+            if (actionBarShadow != null) {
+                actionBarShadow.setAlpha(1.0f);
+            }
+        } else {
+            YtMusicHooks.attachVideoTextureView(null);
+            boolean lyricsShowing = lyricsView != null && lyricsView.getVisibility() == View.VISIBLE;
+            if (!lyricsShowing) {
+                listView.setVisibility(playlist.size() > 1 ? View.VISIBLE : View.GONE);
+            }
+        }
+        updateSearchItemVisibility();
+    }
+
     private void updateLyricsVisibility(boolean requestAndBind) {
         if (lyricsView == null) {
             return;
@@ -3826,6 +3999,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 actionBar.setVisibility(View.VISIBLE);
                 actionBar.setAlpha(1.0f);
                 actionBar.setTranslationY(0);
+            }
+            if (actionBarBackground != null) {
+                actionBarBackground.setAlpha(1.0f);
             }
             if (actionBarShadow != null) {
                 actionBarShadow.setAlpha(1.0f);
@@ -3846,8 +4022,25 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 }
             }
             updateLayout();
+            if (!isProfilePlaylist && (playlist.size() <= 1 || actionBar == null || actionBar.getTag() == null)) {
+                if (actionBarAnimation != null) {
+                    actionBarAnimation.cancel();
+                    actionBarAnimation = null;
+                }
+                if (actionBar != null) {
+                    actionBar.setTag(null);
+                    actionBar.setAlpha(0.0f);
+                }
+                if (actionBarBackground != null) {
+                    actionBarBackground.setAlpha(0.0f);
+                }
+                if (actionBarShadow != null) {
+                    actionBarShadow.setAlpha(0.0f);
+                }
+            }
         }
         updateEmptyView();
+        updateSearchItemVisibility();
         containerView.invalidate();
     }
 

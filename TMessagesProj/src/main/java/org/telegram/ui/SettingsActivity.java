@@ -151,6 +151,7 @@ import java.util.Set;
 
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
+import org.telegram.ytmusic.YtMusicHooks;
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.MainTabsHelper;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
@@ -833,6 +834,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         items.add(SettingCell.Factory.of(100, 0xFF3CCFFF, 0xFF007AFF, R.drawable.filled_profile_settings, getString(R.string.NekoSettings)));
+        if (YtMusicHooks.isEnabled()) {
+            items.add(SettingCell.Factory.of(102, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, YtMusicHooks.getDrawerIconRes(), getString(R.string.YtMusic)));
+        }
         items.add(UItem.asShadow(null));
 
         final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
@@ -1046,6 +1050,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
             case 100: {
                 presentFragment(new NekoSettingsActivity());
+                break;
+            }
+            case 102: {
+                BaseFragment ytFragment = YtMusicHooks.createFragment();
+                if (ytFragment != null) {
+                    presentFragment(ytFragment);
+                }
                 break;
             }
             case 24: {
