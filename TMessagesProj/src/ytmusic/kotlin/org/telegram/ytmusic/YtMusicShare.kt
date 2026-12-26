@@ -569,6 +569,8 @@ internal object YtMusicShare {
         val doc = TLRPC.TL_document().apply {
             id = 0L
             dc_id = 0
+            file_reference = ByteArray(0)
+            date = AccountInstance.getInstance(account).connectionsManager.currentTime
             size = audio.file.length()
             mime_type = audio.mimeType
             if (audio.thumb != null && !isEncrypted) {
