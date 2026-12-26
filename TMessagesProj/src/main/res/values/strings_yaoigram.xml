@@ -59,6 +59,7 @@
     <string name="ResetSettingsAlert">Are you sure you want to reset all Yaoi Settings?</string>
     <string name="AppIconYaoigram">Yaoigram</string>
     <string name="AppIconNagram">Nagram</string>
+    <string name="MuteMentions">Mute Mentions</string>
     <string name="NowPlayingLastFmUsername">Last.fm username</string>
     <string name="AIChatAutoReply">Auto Reply</string>
     <string name="AIChatAutoReplyMessage">Auto Reply with AI</string>

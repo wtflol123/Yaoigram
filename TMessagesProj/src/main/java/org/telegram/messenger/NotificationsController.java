@@ -361,6 +361,28 @@ public class NotificationsController extends BaseController implements Notificat
 
     private static final LongSparseArray<String> sharedPrefCachedKeys = new LongSparseArray<>();
 
+    public static boolean isMentionsMuted(SharedPreferences preferences, long dialogId, long topicId) {
+        String key = "mute_mentions_" + getSharedPrefKey(dialogId, topicId, true);
+        if (preferences.contains(key)) {
+            return preferences.getBoolean(key, false);
+        }
+        return topicId != 0 && preferences.getBoolean("mute_mentions_" + getSharedPrefKey(dialogId, 0, true), false);
+    }
+
+    public static boolean isMentionsMuted(int currentAccount, long dialogId, long topicId) {
+        return isMentionsMuted(MessagesController.getNotificationsSettings(currentAccount), dialogId, topicId);
+    }
+
+    public static void setMentionsMuted(int currentAccount, long dialogId, long topicId, boolean muted) {
+        SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
+        String key = "mute_mentions_" + getSharedPrefKey(dialogId, topicId);
+        if (muted || topicId != 0) {
+            preferences.edit().putBoolean(key, muted).apply();
+        } else {
+            preferences.edit().remove(key).apply();
+        }
+    }
+
     public static String getSharedPrefKey(long dialog_id, long topicId) {
         return getSharedPrefKey(dialog_id, topicId, false);
     }
@@ -1579,7 +1601,9 @@ public class NotificationsController extends BaseController implements Notificat
                         }
                         continue;
                     }
-                    dialogId = messageObject.getFromChatId();
+                    if (!isMentionsMuted(preferences, dialogId, topicId)) {
+                        dialogId = messageObject.getFromChatId();
+                    }
                 }
                 if (isPersonalMessage(messageObject)) {
                     personalCount++;
@@ -1945,7 +1969,7 @@ public class NotificationsController extends BaseController implements Notificat
                     long dialog_id = messageObject.getDialogId();
                     long original_dialog_id = dialog_id;
                     long topicId = getPushTopicId(messageObject);
-                    if (messageObject.messageOwner.mentioned) {
+                    if (messageObject.messageOwner.mentioned && !isMentionsMuted(preferences, original_dialog_id, topicId)) {
                         dialog_id = messageObject.getFromChatId();
                     }
                     int index = settingsCache.indexOfKey(dialog_id);
@@ -2034,7 +2058,7 @@ public class NotificationsController extends BaseController implements Notificat
                     long originalDialogId = dialogId;
                     long topicId = getPushTopicId(messageObject);
                     long randomId = messageObject.messageOwner.random_id;
-                    if (messageObject.messageOwner.mentioned) {
+                    if (messageObject.messageOwner.mentioned && !isMentionsMuted(preferences, originalDialogId, topicId)) {
                         dialogId = messageObject.getFromChatId();
                     }
                     int index = settingsCache.indexOfKey(dialogId);
@@ -4628,7 +4652,7 @@ public class NotificationsController extends BaseController implements Notificat
 
             boolean isChannel = false;
             long override_dialog_id = dialog_id;
-            if (lastMessageObject.messageOwner.mentioned) {
+            if (lastMessageObject.messageOwner.mentioned && !isMentionsMuted(preferences, dialog_id, topicId)) {
                 override_dialog_id = lastMessageObject.getFromChatId();
             }
             int mid = lastMessageObject.getId();

@@ -13,6 +13,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationsController;
@@ -32,6 +33,7 @@ public class ChatNotificationsPopupWrapper {
 
     View backItem;
     ActionBarMenuSubItem soundToggle;
+    ActionBarMenuSubItem muteMentionsToggle;
     ActionBarMenuSubItem muteUnmuteButton;
     ActionBarMenuSubItem muteForLastSelected;
     ActionBarMenuSubItem muteForLastSelected2;
@@ -48,6 +50,8 @@ public class ChatNotificationsPopupWrapper {
     private int muteForLastSelected1Time;
     private final View gap;
     private final TextView topicsExceptionsTextView;
+    private long currentDialogId;
+    private long currentTopicId;
 
     public final static int TYPE_PREVIEW_MENU = 1;
 
@@ -86,6 +90,13 @@ public class ChatNotificationsPopupWrapper {
         soundToggle.setOnClickListener(view -> {
             dismiss();
             callback.toggleSound();
+        });
+
+        muteMentionsToggle = ActionBarMenuItem.addItem(windowLayout, R.drawable.msg_mention, LocaleController.getString(R.string.MuteMentions), true, resourcesProvider);
+        muteMentionsToggle.setOnClickListener(view -> {
+            boolean newValue = !NotificationsController.isMentionsMuted(currentAccount, currentDialogId, currentTopicId);
+            NotificationsController.setMentionsMuted(currentAccount, currentDialogId, currentTopicId, newValue);
+            muteMentionsToggle.setChecked(newValue);
         });
 
         muteForLastSelected = ActionBarMenuItem.addItem(windowLayout, R.drawable.msg_mute_1h, LocaleController.getString(R.string.MuteFor1h), false, resourcesProvider);
@@ -174,7 +185,16 @@ public class ChatNotificationsPopupWrapper {
             });
             return;
         }
+        currentDialogId = dialogId;
+        currentTopicId = topicId;
         boolean muted = MessagesController.getInstance(currentAccount).isDialogMuted(dialogId, topicId);
+
+        if (DialogObject.isChatDialog(dialogId)) {
+            muteMentionsToggle.setVisibility(View.VISIBLE);
+            muteMentionsToggle.setChecked(NotificationsController.isMentionsMuted(currentAccount, dialogId, topicId));
+        } else {
+            muteMentionsToggle.setVisibility(View.GONE);
+        }
 
         int color;
         if (muted) {
@@ -366,6 +386,23 @@ public class ChatNotificationsPopupWrapper {
             }
         });
         final ActionBarMenuSubItem soundToggle = options.getLast();
+
+        if (DialogObject.isChatDialog(dialogId)) {
+            final ActionBarMenuSubItem[] mentionsRef = new ActionBarMenuSubItem[1];
+            options.addChecked(
+                NotificationsController.isMentionsMuted(currentAccount, dialogId, topicId),
+                R.drawable.msg_mention,
+                getString(R.string.MuteMentions),
+                () -> {
+                    boolean newValue = !NotificationsController.isMentionsMuted(currentAccount, dialogId, topicId);
+                    NotificationsController.setMentionsMuted(currentAccount, dialogId, topicId, newValue);
+                    if (mentionsRef[0] != null) {
+                        mentionsRef[0].setChecked(newValue);
+                    }
+                }
+            );
+            mentionsRef[0] = options.getLast();
+        }
 
         options.add(R.drawable.msg_mute_period, LocaleController.getString(R.string.MuteForPopup), () -> {
             AlertsCreator.createMuteForPickerDialog(o.getContext(), resourcesProvider, (notify, inSecond, scheduleRepeatPeriod) -> {
