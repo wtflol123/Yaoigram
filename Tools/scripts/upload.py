@@ -1,11 +1,15 @@
+from __future__ import annotations
+
 import asyncio
 import html
 import os
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from telethon import TelegramClient
+if TYPE_CHECKING:
+    from telethon import TelegramClient
 
 ABI_ORDER = {
     "arm64-v8a": 0,
@@ -183,6 +187,8 @@ async def upload() -> None:
         for apk in apks:
             size_mb = apk.stat().st_size / (1024 * 1024)
             print(f"  - {apk.name} ({size_mb:.1f} MB)")
+
+    from telethon import TelegramClient
 
     chat_target = parse_chat_id(chat_id_raw)
     client = TelegramClient("ci_bot", int(api_id_raw), api_hash)
