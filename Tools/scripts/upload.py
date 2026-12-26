@@ -158,20 +158,56 @@ async def send_group(
             raise last_err
 
 
+CHANNEL_ALIASES = {
+    "ci": "-1004471690712",
+    "main": "-1004473879468",
+}
+
+
+def resolve_chat_target(
+    tg_chat_id: str,
+    target_channel: str,
+    canary_target: str,
+) -> str:
+    if tg_chat_id:
+        return CHANNEL_ALIASES.get(tg_chat_id.lower(), tg_chat_id)
+    if target_channel:
+        return CHANNEL_ALIASES.get(target_channel.lower(), target_channel)
+    if canary_target:
+        return CHANNEL_ALIASES.get(canary_target.lower(), canary_target)
+    return CHANNEL_ALIASES["ci"]
+
+
 async def upload() -> None:
-    api_id_raw = (os.environ.get("TG_API_ID") or "").strip()
-    api_hash = (os.environ.get("TG_API_HASH") or "").strip()
-    bot_token = (os.environ.get("TG_BOT_TOKEN") or "").strip()
-    chat_id_raw = (os.environ.get("TG_CHAT_ID") or "").strip()
+    api_id_raw = (
+        os.environ.get("TG_API_ID") or os.environ.get("APP_ID") or ""
+    ).strip()
+    api_hash = (
+        os.environ.get("TG_API_HASH") or os.environ.get("APP_HASH") or ""
+    ).strip()
+    bot_token = (
+        os.environ.get("TG_BOT_TOKEN")
+        or os.environ.get("BOT_TOKEN")
+        or (sys.argv[1] if len(sys.argv) > 1 else "")
+    ).strip()
+    chat_id_raw = resolve_chat_target(
+        (os.environ.get("TG_CHAT_ID") or "").strip(),
+        (
+            os.environ.get("TARGET_CHANNEL")
+            or (sys.argv[2] if len(sys.argv) > 2 else "")
+        ).strip(),
+        (sys.argv[4] if len(sys.argv) > 4 else "").strip(),
+    )
+
     artifacts_dir = Path(os.environ.get("ARTIFACTS_DIR") or "artifacts")
 
     missing = [
         name
         for name, val in (
-            ("TG_API_ID", api_id_raw),
-            ("TG_API_HASH", api_hash),
-            ("TG_BOT_TOKEN", bot_token),
-            ("TG_CHAT_ID", chat_id_raw),
+            ("TG_API_ID / APP_ID", api_id_raw),
+            ("TG_API_HASH / APP_HASH", api_hash),
+            ("TG_BOT_TOKEN / BOT_TOKEN", bot_token),
+            ("TG_CHAT_ID / TARGET_CHANNEL", chat_id_raw),
         )
         if not val
     ]
