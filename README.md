@@ -4,6 +4,15 @@ A fork of [Nagram XF](https://github.com/Keeperorowner/NagramXF) with additional
 Includes most features from exteraGram and AyuGram.
 
 
+## Features
+
+Apart from [Nagram XF](https://github.com/Keeperorowner/NagramXF) features, Yaoigram adds:
+
+- **YouTube Music** - Full in-app support (search, library, playlists, radio, audio/video streaming, chat sharing, and deep links)
+- **Player Lyrics** - Lyrics powered by [LRCLIB](https://lrclib.net), with live lyrics in the mini player bar
+- **AI Integration** - Ask AI about any chat or message, plus AI Auto-Reply with custom prompts and AI stickers/GIFs
+
+
 ## Download
 
 * [Telegram Channel](https://t.me/Yaoigram_dev)
@@ -61,3 +70,4 @@ For the functionality obtained through reverse engineering in this section, I li
 - [Cherrygram](https://github.com/arsLan4k1390/Cherrygram)
 - [exteraGram](https://github.com/exteraSquad/exteraGram)
 - [OctoGram](https://github.com/OctoGramApp/OctoGram)
+- [LRCLIB](https://lrclib.net)
